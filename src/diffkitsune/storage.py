@@ -1,0 +1,212 @@
+"""SQLite storage for captured events.
+
+Every operation opens its own connection and closes it before returning,
+so no connection is ever shared between threads.
+"""
+
+import hashlib
+import json
+import os
+import sqlite3
+from collections.abc import Mapping
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+from diffkitsune.scrub import scrub
+
+DB_ENV_VAR = "DIFFKITSUNE_DB"
+DEFAULT_DB_PATH = "~/.diffkitsune/diffkitsune.db"
+BUSY_TIMEOUT_MS = 5000
+DEFAULT_SESSION_LIMIT = 20
+MAX_SESSION_LIMIT = 100
+MIGRATION_PATH = (
+    Path(__file__).resolve().parents[2] / "migrations" / "001_create_events.sql"
+)
+
+STORED = "stored"
+DUPLICATE = "duplicate"
+CONFLICT = "conflict"
+
+
+def resolve_db_path(
+    cli_db: str | None = None, env: Mapping[str, str] | None = None
+) -> Path:
+    """Pick the database path: --db, then DIFFKITSUNE_DB, then the default.
+
+    The parent folder is created if it does not exist.
+    """
+    if env is None:
+        env = os.environ
+    raw = cli_db or env.get(DB_ENV_VAR) or DEFAULT_DB_PATH
+    path = Path(raw).expanduser()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def connect(path: str | Path) -> sqlite3.Connection:
+    """Open a new connection in WAL mode with the contract busy timeout.
+
+    The connection is in autocommit mode; callers that write start their
+    own transaction.
+    """
+    connection = sqlite3.connect(
+        path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None
+    )
+    connection.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+    connection.execute("PRAGMA journal_mode = WAL")
+    return connection
+
+
+def init_db(path: str | Path) -> None:
+    """Apply the migration. Safe to run more than once."""
+    with closing(connect(path)) as connection:
+        connection.executescript(MIGRATION_PATH.read_text(encoding="utf-8"))
+
+
+def canonical_json(value: Any) -> str:
+    """Serialize with sorted keys and no spaces; NaN and Infinity are rejected."""
+    return json.dumps(
+        value,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    )
+
+
+def content_hash(
+    session_name: str, step: str, source_file: str | None, scrubbed_payload: Any
+) -> str:
+    """SHA-256 of the fields that decide duplicate versus conflict."""
+    material = canonical_json(
+        {
+            "payload": scrubbed_payload,
+            "session_name": session_name,
+            "source_file": source_file,
+            "step": step,
+        }
+    )
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def insert_event(path: str | Path, event: Mapping[str, Any]) -> dict[str, Any]:
+    """Scrub, hash and store one event.
+
+    Returns {"status", "session_id", "seq"} where status is "stored",
+    "duplicate" (same key and content, no new row) or "conflict" (same key,
+    different content, original row kept).
+    """
+    payload = scrub(event["payload"])
+    payload_json = canonical_json(payload)
+    source_file = event.get("source_file")
+    digest = content_hash(event["session_name"], event["step"], source_file, payload)
+    key = (event["session_id"], event["seq"])
+
+    with closing(connect(path)) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            cursor = connection.execute(
+                """
+                INSERT INTO events (
+                    session_id, session_name, seq, step, source_file,
+                    payload_json, content_hash
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (session_id, seq) DO NOTHING
+                """,
+                (
+                    event["session_id"],
+                    event["session_name"],
+                    event["seq"],
+                    event["step"],
+                    source_file,
+                    payload_json,
+                    digest,
+                ),
+            )
+            if cursor.rowcount == 1:
+                status = STORED
+            else:
+                (stored_digest,) = connection.execute(
+                    "SELECT content_hash FROM events WHERE session_id = ? AND seq = ?",
+                    key,
+                ).fetchone()
+                status = DUPLICATE if stored_digest == digest else CONFLICT
+            connection.execute("COMMIT")
+        except BaseException:
+            connection.execute("ROLLBACK")
+            raise
+
+    return {"status": status, "session_id": key[0], "seq": key[1]}
+
+
+def read_session_events(path: str | Path, session_id: str) -> list[dict[str, Any]]:
+    """Return a session's events in ascending seq order; [] if it is unknown."""
+    with closing(connect(path)) as connection:
+        rows = connection.execute(
+            """
+            SELECT session_id, session_name, seq, step, source_file,
+                   payload_json, created_at_utc
+            FROM events
+            WHERE session_id = ?
+            ORDER BY seq ASC
+            """,
+            (session_id,),
+        ).fetchall()
+
+    return [
+        {
+            "session_id": row[0],
+            "session_name": row[1],
+            "seq": row[2],
+            "step": row[3],
+            "source_file": row[4],
+            "payload": json.loads(row[5]),
+            "created_at_utc": row[6],
+        }
+        for row in rows
+    ]
+
+
+def list_sessions(
+    path: str | Path, limit: int = DEFAULT_SESSION_LIMIT
+) -> list[dict[str, Any]]:
+    """Return recent sessions, newest event first, then by session_id.
+
+    A session's name is the one on its lowest seq.
+    """
+    if not 1 <= limit <= MAX_SESSION_LIMIT:
+        raise ValueError(f"limit must be between 1 and {MAX_SESSION_LIMIT}")
+
+    with closing(connect(path)) as connection:
+        rows = connection.execute(
+            """
+            SELECT
+                e.session_id,
+                (
+                    SELECT f.session_name
+                    FROM events AS f
+                    WHERE f.session_id = e.session_id
+                    ORDER BY f.seq ASC
+                    LIMIT 1
+                ) AS session_name,
+                COUNT(*) AS event_count,
+                MAX(e.created_at_utc) AS latest_event_at_utc
+            FROM events AS e
+            GROUP BY e.session_id
+            ORDER BY latest_event_at_utc DESC, e.session_id ASC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+
+    return [
+        {
+            "session_id": row[0],
+            "session_name": row[1],
+            "event_count": row[2],
+            "latest_event_at_utc": row[3],
+        }
+        for row in rows
+    ]
