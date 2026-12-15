@@ -73,7 +73,14 @@ python examples/checkout/gateway.py
 `Trace(name)` starts one session with a random ID. Each `capture(step, payload)`
 takes the next sequence number and records the calling file, so snapshots are
 ordered by `seq`, never by arrival time. Pass `source_file=` to name the file
-yourself.
+yourself, or pass the function that did the work and DiffKitsune records the
+file it is defined in. This helps when one loop captures after each stage:
+
+```python
+for layer in middleware.LAYERS:
+    request = layer(request)
+    trace.capture(layer.__name__, request, source_file=layer)  # middleware.py
+```
 
 `capture()` never raises into your program. It returns a result whose `status`
 is `stored`, `duplicate`, `conflict`, `rejected` or `unavailable`. If the

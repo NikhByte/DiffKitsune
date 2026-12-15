@@ -9,6 +9,8 @@ import dataclasses
 import datetime
 import decimal
 import enum
+import functools
+import inspect
 import json
 import os
 import pathlib
@@ -33,12 +35,29 @@ UNAVAILABLE = "unavailable"
 
 
 def _caller_source_file(depth: int) -> str:
-    """Name the file of the frame `depth` levels above the caller of this function.
+    """Name the file of the frame `depth` levels above the caller of this function."""
+    return _display_path(sys._getframe(depth + 1).f_code.co_filename)
 
-    The path is relative to the working directory when the file is inside it,
-    otherwise absolute; a path over 500 characters falls back to the file name.
-    """
-    filename = sys._getframe(depth + 1).f_code.co_filename
+
+def _object_source_file(obj: Any) -> str | None:
+    """Name the file a function, method, class or module is defined in, or None."""
+    while isinstance(obj, functools.partial):
+        obj = obj.func
+    candidates = [obj]
+    if not (inspect.isroutine(obj) or inspect.isclass(obj) or inspect.ismodule(obj)):
+        candidates.append(type(obj))  # a callable instance: use its class
+    for candidate in candidates:
+        try:
+            filename = inspect.getsourcefile(candidate) or inspect.getfile(candidate)
+        except (TypeError, OSError):
+            continue
+        return _display_path(filename)
+    return None
+
+
+def _display_path(filename: str) -> str:
+    """Relative to the working directory when the file is inside it, otherwise
+    absolute; a path over 500 characters falls back to the file name."""
     path = os.path.abspath(filename)
     try:
         relative = os.path.relpath(path)
@@ -132,7 +151,7 @@ class Trace:
             self._next_seq += 1
             return seq
 
-    def capture(self, step: str, payload: Any, source_file: str | None = None) -> dict[str, Any]:
+    def capture(self, step: str, payload: Any, source_file: Any = None) -> dict[str, Any]:
         """Send one snapshot and return {"status", "session_id", "seq", ...}.
 
         The payload is converted to a new JSON value and never modified.
@@ -140,10 +159,17 @@ class Trace:
         Decimals, paths, enums, tuples and sets are accepted. A payload that
         is not a JSON object after conversion, or cannot be converted, is
         rejected locally and uses no seq number.
+
+        source_file defaults to the calling file. It may be a path string, or
+        a function, method, class, module or callable object, in which case
+        the file that defines it is recorded.
         """
         try:
             if source_file is None:
                 source_file = _caller_source_file(1)
+            elif not isinstance(source_file, str):
+                # A function, method, class or module: record where it is defined.
+                source_file = _object_source_file(source_file) or _caller_source_file(1)
             try:
                 converted = _to_json(payload)
             except (_Unsupported, RecursionError):

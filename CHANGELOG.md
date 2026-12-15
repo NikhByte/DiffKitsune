@@ -7,6 +7,10 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- `capture(..., source_file=func)` accepts a function, method, class, module or
+  callable object and records the file that defines it, so a loop that
+  captures after each stage credits the right file.
+
 - `diffkitsune --version`.
 - Performance budgets for 1,000 events of about 10 KB: capture under 10 ms per
   event, `diff` and `view` under 2 seconds.
