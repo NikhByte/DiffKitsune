@@ -234,6 +234,15 @@ done
 check "14. A JWT and an AWS key never reach the database, WAL, log, CLI or MCP output" \
   "$([ -n "$JWT" ] && [ "$HITS" = 0 ] && echo "$CLIOUT" | grep -q 'REDACTED' && echo 1)" "hits=$HITS"
 
+# 15 HTML view agrees with the CLI and holds no secret
+PAGE="$WORK/view.html"
+"$DK" view "$SESSION" --out "$PAGE" > /dev/null
+FIRSTVIEW=$(sed -n '/class="first"/,/<\/section>/p' "$PAGE")
+check "15. The HTML view names billing as the first mutation and contains no secret or script" \
+  "$(echo "$FIRSTVIEW" | grep -q 'data-step="billing_failed"' && echo "$FIRSTVIEW" | grep -q 'billing.py' \
+     && ! grep -qF 'fake-example-secret' "$PAGE" && ! grep -qiF '<script' "$PAGE" \
+     && ! grep -qF "$JWT" "$PAGE" && echo 1)" "$FIRSTVIEW"
+
 echo
 echo "== Result: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

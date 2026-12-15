@@ -108,6 +108,17 @@ show just the items that changed, such as `/board/4 " " → "X"`. Add `--verbose
 for every difference with full before and after values. Colour is used in a
 terminal unless `NO_COLOR` is set.
 
+To read or share a diff in a browser, write it as one HTML page:
+
+```bash
+diffkitsune view SESSION_ID            # writes diffkitsune-SESSION_ID.html
+diffkitsune view SESSION_ID --out diff.html --force
+```
+
+The page is self-contained and static: no scripts, nothing loaded from the
+network, and every stored value shown as text. Under each changed step, the
+full stored payload opens on click.
+
 A three-file example lives in [`examples/checkout`](examples/checkout):
 
 ```bash
