@@ -1,4 +1,9 @@
-def test_package_imports():
+import tomllib
+from pathlib import Path
+
+
+def test_package_version_matches_pyproject():
     import diffkitsune
 
-    assert diffkitsune.__version__ == "0.1.0"
+    pyproject = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+    assert diffkitsune.__version__ == pyproject["project"]["version"]
