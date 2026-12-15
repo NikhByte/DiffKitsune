@@ -103,3 +103,17 @@ def test_long_test_ids_keep_their_end(pytester: pytest.Pytester, server) -> None
     assert len(event["session_name"]) == 100
     assert event["session_name"].startswith("…")
     assert event["session_name"].endswith("y]")
+
+
+def test_plugin_default_url_matches_the_sdk() -> None:
+    from diffkitsune import pytest_plugin, sdk
+
+    assert pytest_plugin.DEFAULT_URL == sdk.DEFAULT_URL
+
+
+def test_package_attributes() -> None:
+    import diffkitsune
+
+    assert diffkitsune.Trace.__name__ == "Trace"
+    with pytest.raises(AttributeError):
+        diffkitsune.nothing  # noqa: B018

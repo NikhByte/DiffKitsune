@@ -4,11 +4,14 @@ Installed with DiffKitsune and loaded by pytest automatically. It does
 nothing until a test asks for the diffkitsune_trace fixture.
 """
 
+from typing import Any
+
 import pytest
 
-from diffkitsune.sdk import DEFAULT_URL, Trace
-
-_TRACE_KEY = pytest.StashKey[Trace]()
+# The SDK is imported only when a test asks for the fixture: pytest loads this
+# plugin in every run, and most runs never use it.
+DEFAULT_URL = "http://127.0.0.1:8420"  # the SDK's default; a test checks they agree
+_TRACE_KEY = pytest.StashKey[Any]()
 MAX_NAME_LENGTH = 100  # the contract limit for session_name
 
 
@@ -30,9 +33,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 @pytest.fixture
-def diffkitsune_trace(request: pytest.FixtureRequest) -> Trace:
+def diffkitsune_trace(request: pytest.FixtureRequest) -> Any:
     """A Trace named after the test. When the test fails, pytest prints the
     command that shows what changed between its snapshots."""
+    from diffkitsune.sdk import Trace
+
     url = request.config.getoption("diffkitsune_url") or request.config.getini("diffkitsune_url")
     trace = Trace(_session_name(request.node.nodeid), url=url)
     request.node.stash[_TRACE_KEY] = trace
