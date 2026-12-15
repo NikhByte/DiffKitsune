@@ -106,14 +106,18 @@ def content_hash(
     return hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
-def insert_event(path: str | Path, event: Mapping[str, Any]) -> dict[str, Any]:
+def insert_event(
+    path: str | Path, event: Mapping[str, Any], extra_keys: frozenset[str] = frozenset()
+) -> dict[str, Any]:
     """Scrub, hash and store one event.
+
+    extra_keys are key names redacted on top of the built-in list.
 
     Returns {"status", "session_id", "seq"} where status is "stored",
     "duplicate" (same key and content, no new row) or "conflict" (same key,
     different content, original row kept).
     """
-    payload = scrub(event["payload"])
+    payload = scrub(event["payload"], extra_keys)
     payload_json = canonical_json(payload)
     source_file = event.get("source_file")
     digest = content_hash(event["session_name"], event["step"], source_file, payload)

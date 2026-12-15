@@ -6,6 +6,7 @@ request bodies or field values.
 """
 
 import logging
+import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -16,6 +17,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from diffkitsune import storage
+from diffkitsune.scrub import parse_extra_keys
 from diffkitsune.validation import (
     MAX_REQUEST_BYTES,
     ValidationError,
@@ -83,9 +85,15 @@ def _database_ready(db_path: Path) -> bool:
     return True
 
 
-def create_app(db_path: str | Path) -> FastAPI:
-    """Build the app for one database, applying the migration first."""
+def create_app(db_path: str | Path, redact_keys: frozenset[str] | None = None) -> FastAPI:
+    """Build the app for one database, applying the migration first.
+
+    redact_keys are extra key names to scrub; when None they are read once
+    from DIFFKITSUNE_REDACT_KEYS.
+    """
     db_path = Path(db_path)
+    if redact_keys is None:
+        redact_keys = parse_extra_keys(os.environ.get("DIFFKITSUNE_REDACT_KEYS"))
     storage.init_db(db_path)
 
     app = FastAPI(
@@ -113,7 +121,7 @@ def create_app(db_path: str | Path) -> FastAPI:
             return _rejected(400, error.code, error.message)
 
         try:
-            result: dict[str, Any] = await run_in_threadpool(storage.insert_event, db_path, event)
+            result: dict[str, Any] = await run_in_threadpool(storage.insert_event, db_path, event, redact_keys)
         except sqlite3.OperationalError:
             return _error(503, "unavailable", "storage_unavailable", "storage is temporarily unavailable")
         except sqlite3.Error:

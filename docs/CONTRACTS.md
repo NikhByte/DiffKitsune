@@ -154,7 +154,7 @@ The SDK accepts common Python values as payloads and converts them to JSON befor
 
 - Scrubbing happens before any event is written to SQLite or diagnostic logs.
 - Object keys are checked case-insensitively.
-- The MVP scrubs these keys:
+- These keys are always scrubbed:
   - `authorization`
   - `api_key`
   - `apikey`
@@ -167,6 +167,26 @@ The SDK accepts common Python values as payloads and converts them to JSON befor
 - Matching values are replaced with the exact string `[REDACTED]`.
 - Objects and arrays are searched recursively.
 - Strings beginning with common authorization patterns such as `Bearer ` are scrubbed even when their key is not on the list.
+- Extra key names can be added with `DIFFKITSUNE_REDACT_KEYS`, a comma-separated list read once when the server starts. Names are trimmed, matched case-insensitively like the built-in keys, and empty names are ignored. They add to the built-in list and never replace it.
+
+### Value Patterns
+
+A string value under any key is replaced whole with `[REDACTED]` when it contains any of these shapes:
+
+| Secret | Shape |
+|---|---|
+| JSON Web Token | `eyJ…` `.` `eyJ…` `.` signature, each part base64url |
+| AWS access key ID | `AKIA` or `ASIA` followed by 16 upper-case letters or digits |
+| PEM private key | `-----BEGIN … PRIVATE KEY-----` |
+| GitHub token | `ghp_`, `gho_`, `ghu_`, `ghs_` or `ghr_` followed by 36 letters or digits, or `github_pat_` followed by at least 22 letters, digits or underscores |
+| Slack token | `xoxa-`, `xoxb-`, `xoxp-`, `xoxo-`, `xoxr-` or `xoxs-` followed by at least 10 letters, digits or hyphens |
+| Stripe secret or restricted key | `sk_live_`, `sk_test_`, `rk_live_` or `rk_test_` followed by at least 16 letters or digits |
+| Google API key | `AIza` followed by 35 letters, digits, `_` or `-` |
+
+- The whole string is replaced, not only the matching part, so a URL or log line that contains a token is replaced too.
+- A pattern only matches at word boundaries, so a longer identifier that merely contains the letters is kept.
+- Object keys are never rewritten; only values are checked.
+- Value patterns are always on; there is no switch to turn them off.
 - Scrubbing must not change unrelated values.
 - DiffKitsune does not claim to detect every possible secret or provide complete PII protection.
 - The original unredacted request body must never be persisted.

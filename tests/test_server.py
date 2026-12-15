@@ -30,9 +30,9 @@ def load_cases() -> dict:
 class LiveServer:
     """A real uvicorn server on a free localhost port, in a background thread."""
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, **app_options) -> None:
         config = uvicorn.Config(
-            create_app(db_path),
+            create_app(db_path, **app_options),
             host="127.0.0.1",
             port=0,
             log_config=None,
