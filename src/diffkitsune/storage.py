@@ -117,48 +117,72 @@ def insert_event(
     "duplicate" (same key and content, no new row) or "conflict" (same key,
     different content, original row kept).
     """
-    payload = scrub(event["payload"], extra_keys)
-    payload_json = canonical_json(payload)
-    source_file = event.get("source_file")
-    digest = content_hash(event["session_name"], event["step"], source_file, payload)
-    key = (event["session_id"], event["seq"])
+    return insert_events(path, [event], extra_keys)[0]
 
+
+def insert_events(
+    path: str | Path,
+    events: list[Mapping[str, Any]],
+    extra_keys: frozenset[str] = frozenset(),
+    keep_created_at: bool = False,
+    stop_on_conflict: bool = False,
+) -> list[dict[str, Any]]:
+    """Scrub, hash and store events in one transaction; one result per event.
+
+    With keep_created_at, an event's own "created_at_utc" is stored instead
+    of the current time. With stop_on_conflict, the first conflict rolls the
+    whole transaction back and is the last result returned (used by import).
+    """
+    rows = []
+    for event in events:
+        payload = scrub(event["payload"], extra_keys)
+        source_file = event.get("source_file")
+        rows.append((
+            event["session_id"],
+            event["session_name"],
+            event["seq"],
+            event["step"],
+            source_file,
+            canonical_json(payload),
+            content_hash(event["session_name"], event["step"], source_file, payload),
+            event["created_at_utc"] if keep_created_at else None,
+        ))
+
+    results = []
     with closing(connect(path)) as connection:
         connection.execute("BEGIN IMMEDIATE")
         try:
-            cursor = connection.execute(
-                """
-                INSERT INTO events (
-                    session_id, session_name, seq, step, source_file,
-                    payload_json, content_hash
+            for row in rows:
+                cursor = connection.execute(
+                    """
+                    INSERT INTO events (
+                        session_id, session_name, seq, step, source_file,
+                        payload_json, content_hash, created_at_utc
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?,
+                            COALESCE(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))
+                    ON CONFLICT (session_id, seq) DO NOTHING
+                    """,
+                    row,
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (session_id, seq) DO NOTHING
-                """,
-                (
-                    event["session_id"],
-                    event["session_name"],
-                    event["seq"],
-                    event["step"],
-                    source_file,
-                    payload_json,
-                    digest,
-                ),
-            )
-            if cursor.rowcount == 1:
-                status = STORED
-            else:
-                (stored_digest,) = connection.execute(
-                    "SELECT content_hash FROM events WHERE session_id = ? AND seq = ?",
-                    key,
-                ).fetchone()
-                status = DUPLICATE if stored_digest == digest else CONFLICT
+                if cursor.rowcount == 1:
+                    status = STORED
+                else:
+                    (stored_digest,) = connection.execute(
+                        "SELECT content_hash FROM events WHERE session_id = ? AND seq = ?",
+                        (row[0], row[2]),
+                    ).fetchone()
+                    status = DUPLICATE if stored_digest == row[6] else CONFLICT
+                results.append({"status": status, "session_id": row[0], "seq": row[2]})
+                if status == CONFLICT and stop_on_conflict:
+                    connection.execute("ROLLBACK")
+                    return results
             connection.execute("COMMIT")
         except BaseException:
             connection.execute("ROLLBACK")
             raise
 
-    return {"status": status, "session_id": key[0], "seq": key[1]}
+    return results
 
 
 def read_session_events(

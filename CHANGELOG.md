@@ -7,6 +7,9 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- `diffkitsune export SESSION_ID` writes one session to a JSON file, and
+  `diffkitsune import FILE [--as ID]` loads it, all or nothing, scrubbing the
+  payloads again.
 - `diffkitsune prune` deletes whole sessions by ID, by age (`--older-than 7d`)
   or beyond the newest N (`--keep 20`), then gives the space back.
   `--dry-run` shows what would go.

@@ -49,7 +49,7 @@ EOF
 T1=$(date +%s)
 echo "== Session: $SESSION"
 echo
-echo "== The 13 checks"
+echo "== Checks"
 
 # 1 exactly three events
 check "1. Session has exactly three stored events" "$([ "$(rows)" = 3 ] && echo 1)" "rows=$(rows)"
@@ -266,6 +266,16 @@ WVER=$("$WDK" --version)
 ELAPSED16=$(( $(date +%s) - T2 ))
 check "16. A built wheel installs in a clean venv and finds the mutation (${ELAPSED16}s, $WVER)" \
   "$([ -n "$WHEEL" ] && echo "$WOUT" | grep -q 'billing_failed' && [ "$ELAPSED16" -lt 300 ] && echo 1)" "$WHEEL $WOUT"
+
+# 17 an exported session imports elsewhere and still names the same first mutation
+EXPORT="$WORK/export.json"; IDB="$WORK/imported.db"
+"$DK" export "$SESSION" --out "$EXPORT" > /dev/null
+"$DK" export "$SSESSION" --out "$WORK/secrets.json" > /dev/null
+"$DK" --db "$IDB" import "$EXPORT" > /dev/null
+IFIRST=$(NO_COLOR=1 "$DK" --db "$IDB" diff "$SESSION" | grep 'First mutation')
+EHITS=$(cat "$EXPORT" "$WORK/secrets.json" | grep -aFc -e 'fake-example-secret' -e "$JWT" -e "$AWS")
+check "17. An exported session imports into a fresh database with the same first mutation and no secret" \
+  "$([ "$IFIRST" = "$FIRST" ] && [ "$EHITS" = 0 ] && echo 1)" "$IFIRST / hits=$EHITS"
 
 echo
 echo "== Result: $PASS passed, $FAIL failed"
