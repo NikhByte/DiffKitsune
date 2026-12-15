@@ -59,6 +59,7 @@ def test_signup_example_points_at_the_defaults_layer(load, server) -> None:
     result = first_mutation(server.db, session_id)
     assert (result["step"], result["path"], result["before"], result["after"]) == (
         "apply_defaults", "/locale", "fr-FR", "en-US")
+    assert result["source_file"].endswith("middleware.py")
     (received, *_rest) = storage.read_session_events(server.db, session_id)
     assert received["payload"]["password"] == "[REDACTED]"
 

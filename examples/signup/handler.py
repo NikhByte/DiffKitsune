@@ -32,7 +32,7 @@ def main(trace: Trace | None = None) -> str:
     trace.capture("received", request)
     for layer in middleware.LAYERS:
         request = layer(request)
-        trace.capture(layer.__name__, request)
+        trace.capture(layer.__name__, request, source_file=layer)
     return trace.session_id
 
 
