@@ -337,7 +337,7 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 | `diffkitsune up` | Start the local ingestion server |
 | `diffkitsune sessions [--changed POINTER] [--step STEP] [--name TEXT] [--scan N]` | List recent sessions, or find the ones that match |
 | `diffkitsune diff SESSION_ID [--verbose] [--path POINTER]` | Show deterministic adjacent-step differences |
-| `diffkitsune view SESSION_ID [--out PATH] [--force] [--path POINTER]` | Write a read-only HTML page of the diff |
+| `diffkitsune view SESSION_ID [--against SESSION_B] [--out PATH] [--force] [--path POINTER]` | Write a read-only HTML page of the diff, or of a compare |
 | `diffkitsune compare SESSION_A SESSION_B [--path POINTER] [--max N]` | Compare two runs step by step |
 | `diffkitsune export SESSION_ID [--out PATH] [--force]` | Write one session to a JSON file |
 | `diffkitsune import FILE [--as SESSION_ID]` | Load a session from an exported file |
@@ -421,6 +421,7 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 - The page contains no scripts and loads nothing from the network or disk: styles are inline, and a Content Security Policy of `default-src 'none'; style-src 'unsafe-inline'` is set.
 - Stored payloads are already scrubbed, so the page never shows a value the database does not hold.
 - The page is a static file, not a web UI: DiffKitsune serves no pages.
+- `--against SESSION_B` writes the compare page instead: the same result as `diffkitsune compare SESSION_ID SESSION_B` (summary, first divergence, each differing step pair with its changes, both stored payloads folded under it, and steps only one run has). Its default path is `diffkitsune-SESSION_ID-vs-SESSION_B.html`, and every rule above about safety, overwriting, `--path`, `--max` and `not_found` applies to both sessions.
 
 ## MCP Contract
 
