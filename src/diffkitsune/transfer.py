@@ -4,6 +4,7 @@ Exported payloads are the scrubbed values already stored. Imported events go
 through the same validation and scrubbing as captured ones.
 """
 
+import json
 import re
 from typing import Any
 
@@ -30,6 +31,16 @@ def export_session(events: list[dict[str, Any]]) -> dict[str, Any]:
         "session_name": events[0]["session_name"],
         "events": [{field: event[field] for field in _EVENT_FIELDS} for event in events],
     }
+
+
+def export_text(document: dict[str, Any]) -> str:
+    """The document as JSON text: one top-level field per line and one event
+    per line. Indenting whole payloads would force Python's slow pure-Python
+    encoder, so each event is written compactly."""
+    dump = lambda value: json.dumps(value, ensure_ascii=False)  # noqa: E731
+    fields = [f"  {dump(key)}: {dump(value)}" for key, value in document.items() if key != "events"]
+    events = ",\n".join(f"    {dump(event)}" for event in document["events"])
+    return "{\n" + ",\n".join(fields) + ',\n  "events": [\n' + events + "\n  ]\n}\n"
 
 
 def _events_from(document: Any, session_id: str | None) -> list[dict[str, Any]]:
