@@ -68,10 +68,10 @@
 - `type_changed` is used when the JSON type changes, including a string becoming `null`.
 - Missing fields and fields containing `null` are different values.
 - Object fields are compared recursively.
-- Arrays are treated as complete values in the MVP; DiffKitsune does not calculate individual array-item changes.
+- Arrays are treated as complete values in diff results; DiffKitsune does not calculate individual array-item changes there. The default CLI view may split a changed array into the items that changed, for display only.
 - Changed paths use JSON Pointer format, such as `/user/role`.
 - Diff results are sorted first by `seq`, then alphabetically by path, so repeated runs return identical output.
-- The first mutation is the earliest difference according to `seq`.
+- The first mutation comes from the earliest transition (by `seq`) that has differences. Within that transition a `changed` or `type_changed` value is chosen before a `removed` field, and a `removed` field before an `added` one; ties go to the alphabetically lowest path.
 - Every difference includes `path`, `kind`, `before`, `after`, `before_present`, `after_present`, `from_seq`, `to_seq`, destination step, and destination source file.
 - Presence flags distinguish a missing field from a field whose JSON value is `null`. A missing side uses `null` as its placeholder value and has its presence flag set to `false`.
 - If a bounded result cannot contain every difference, it includes `truncated: true` and the number of omitted differences.
@@ -261,14 +261,16 @@ The MVP CLI contains these process and query commands:
 |---|---|
 | `diffkitsune up` | Start the local ingestion server |
 | `diffkitsune sessions` | List recent sessions |
-| `diffkitsune diff SESSION_ID` | Show deterministic adjacent-step differences |
+| `diffkitsune diff SESSION_ID [--verbose]` | Show deterministic adjacent-step differences |
 | `diffkitsune mcp` | Start the separate read-only MCP stdio process |
 
 - CLI query output comes from the same stored data and diff implementation used by MCP.
 - `diffkitsune diff` must identify the first mutation before listing later changes.
 - Unknown session IDs return a clear `not_found` result and a non-zero exit code.
 - Invalid arguments return a non-zero exit code.
-- Human-readable output is the default.
+- Human-readable output is the default: a one-line summary, the first mutation, then each changed step with only the fields (and array items) that changed.
+- `diffkitsune diff SESSION_ID --verbose` lists every difference with complete before and after values.
+- Output is coloured only when written to a terminal, and never when `NO_COLOR` is set.
 - Extra export formats, interactive interfaces, color themes, search commands, and live tailing are unsupported in the MVP.
 - Starting `diffkitsune mcp` must not start the HTTP server.
 - Server log messages must never be written into the MCP stdio protocol stream.

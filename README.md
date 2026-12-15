@@ -69,6 +69,12 @@ diffkitsune sessions
 diffkitsune diff SESSION_ID
 ```
 
+`diff` prints a summary line, the first mutation, and each step that changed
+with only the fields that changed (`~` changed, `+` added, `-` removed). Arrays
+show just the items that changed, such as `/board/4 " " → "X"`. Add `--verbose`
+for every difference with full before and after values. Colour is used in a
+terminal unless `NO_COLOR` is set.
+
 A three-file example lives in [`examples/checkout`](examples/checkout):
 
 ```bash

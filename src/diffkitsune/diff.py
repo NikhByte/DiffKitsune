@@ -19,6 +19,10 @@ CHANGES_FOUND = "changed"
 
 DEFAULT_MAX_DIFFERENCES = 1000
 
+# Which difference in the earliest changed transition is the first mutation:
+# a value that changed beats a key that disappeared, which beats a new key.
+FIRST_MUTATION_RANK = {CHANGED: 0, TYPE_CHANGED: 0, REMOVED: 1, ADDED: 2}
+
 
 def json_type(value: Any) -> str:
     """Name the JSON type of a value. int and float are both "number"."""
@@ -100,6 +104,9 @@ def diff_session(
     "no_changes", or "changed". A "changed" result carries the first
     mutation's fields at the top level, then every difference sorted by
     seq and path, cut to max_differences with truncated/omitted set.
+    The first mutation comes from the earliest transition with differences;
+    within it a changed value wins over a removed key, then an added key,
+    and ties go to the lowest path.
     Missing seq numbers between stored events are listed in "gaps".
     """
     if max_differences < 1:
@@ -131,7 +138,11 @@ def diff_session(
         return {"status": NO_CHANGES, "session_id": session_id, "gaps": gaps}
 
     kept = differences[:max_differences]
-    first = differences[0]
+    earliest = differences[0]["to_seq"]
+    first = min(
+        (difference for difference in differences if difference["to_seq"] == earliest),
+        key=lambda difference: (FIRST_MUTATION_RANK[difference["kind"]], difference["path"]),
+    )
     return {
         "status": CHANGES_FOUND,
         "session_id": session_id,

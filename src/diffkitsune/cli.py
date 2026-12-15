@@ -2,12 +2,22 @@
 
 import argparse
 import json
+import os
 import sqlite3
 import sys
 from typing import Any, TextIO
 
 from diffkitsune import storage
-from diffkitsune.diff import DEFAULT_MAX_DIFFERENCES, diff_session
+from diffkitsune.diff import (
+    ADDED,
+    CHANGED,
+    DEFAULT_MAX_DIFFERENCES,
+    FIRST_MUTATION_RANK,
+    REMOVED,
+    TYPE_CHANGED,
+    diff_payloads,
+    diff_session,
+)
 
 EXIT_OK = 0
 EXIT_NOT_FOUND = 1
@@ -69,6 +79,11 @@ def build_parser() -> argparse.ArgumentParser:
         dest="max_differences",
         help="most differences to list (default: 1000)",
     )
+    diff.add_argument(
+        "--verbose",
+        action="store_true",
+        help="list every difference with complete before and after values",
+    )
     commands.add_parser(
         "mcp", help="serve the two read-only MCP tools over stdio (no HTTP server)"
     )
@@ -96,7 +111,144 @@ def _print_sessions(rows: list[dict[str, Any]], out: TextIO) -> None:
         )
 
 
-def _print_diff(result: dict[str, Any], session_name: str | None, out: TextIO) -> None:
+# Compact diff layout
+
+
+class _Style:
+    """ANSI colours for a terminal; plain text everywhere else."""
+
+    CODES = {"bold": "1", "dim": "2", "red": "31", "green": "32", "yellow": "33",
+             "magenta": "35", "cyan": "36"}
+
+    def __init__(self, out: TextIO) -> None:
+        isatty = getattr(out, "isatty", None)
+        self.enabled = bool(isatty and isatty()) and "NO_COLOR" not in os.environ
+        encoding = getattr(out, "encoding", None) or "utf-8"
+        try:
+            "\u2192\u00b7\u25b6\u2212".encode(encoding)
+            self.arrow, self.dot, self.mark, self.minus = "\u2192", "\u00b7", "\u25b6", "\u2212"
+        except (LookupError, UnicodeEncodeError):
+            self.arrow, self.dot, self.mark, self.minus = "->", "|", ">", "-"
+
+    def __call__(self, text: str, *names: str) -> str:
+        if not self.enabled or not names:
+            return text
+        codes = ";".join(self.CODES[name] for name in names)
+        return f"\033[{codes}m{text}\033[0m"
+
+
+def _expand(difference: dict[str, Any]) -> list[dict[str, Any]]:
+    """Split a changed array into the items that changed, for display only."""
+    before, after = difference["before"], difference["after"]
+    if difference["kind"] != CHANGED or not (isinstance(before, list) and isinstance(after, list)):
+        return [difference]
+    path = difference["path"]
+    parts: list[dict[str, Any]] = []
+    for index in range(max(len(before), len(after))):
+        child = f"{path}/{index}"
+        if index >= len(after):
+            parts.append({"path": child, "kind": REMOVED, "before": before[index], "after": None})
+        elif index >= len(before):
+            parts.append({"path": child, "kind": ADDED, "before": None, "after": after[index]})
+        else:
+            for inner in diff_payloads(before[index], after[index]):
+                inner["path"] = child + inner["path"]
+                parts.extend(_expand(inner))
+    return parts
+
+
+def _changes(differences: list[dict[str, Any]]) -> dict[tuple, list[dict[str, Any]]]:
+    """Group differences by transition, value changes first, then removed, then added."""
+    groups: dict[tuple, list[dict[str, Any]]] = {}
+    for difference in differences:
+        key = (difference["from_seq"], difference["to_seq"], difference["step"],
+               difference["source_file"] or "(unknown file)")
+        groups.setdefault(key, []).extend(_expand(difference))
+    for changes in groups.values():
+        changes.sort(key=lambda change: (FIRST_MUTATION_RANK[change["kind"]], change["path"]))
+    return groups
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}" + ("" if number == 1 else "s")
+
+
+def _change_line(change: dict[str, Any], width: int, style: _Style) -> str:
+    kind = change["kind"]
+    path = style(change["path"].ljust(width), "cyan")
+    if kind == ADDED:
+        return f"{style('+', 'green', 'bold')} {path}  {style(_value(change['after'], True), 'green')}"
+    if kind == REMOVED:
+        return (f"{style(style.minus, 'red', 'bold')} {path}  "
+                f"{style(_value(change['before'], True), 'red')}")
+    colour = "magenta" if kind == TYPE_CHANGED else "green"
+    line = (f"{style('~', 'yellow' if kind == CHANGED else 'magenta', 'bold')} {path}  "
+            f"{style(_value(change['before'], True), 'dim')} {style(style.arrow, 'dim')} "
+            f"{style(_value(change['after'], True), colour)}")
+    if kind == TYPE_CHANGED:
+        line += style("  (type changed)", "dim")
+    return line
+
+
+def _print_diff(result: dict[str, Any], session_name: str | None, event_count: int,
+                out: TextIO) -> None:
+    style = _Style(out)
+    session_id = result["session_id"]
+    status = result["status"]
+    if status == "not_found":
+        print(f"not_found: no session with id {session_id}", file=out)
+        return
+    print(f"{style(session_name or '(unnamed)', 'bold')}  {style(session_id, 'dim')}", file=out)
+    if status == "insufficient_data":
+        print("insufficient_data: a diff needs at least two stored events", file=out)
+        return
+    gaps = result.get("gaps", [])
+    gap_text = _count(len(gaps), "gap") if gaps else "no gaps"
+    if status == "no_changes":
+        print(style(f"{_count(event_count, 'event')} {style.dot} no_changes: every step has the same "
+                    f"payload {style.dot} {gap_text}", "dim"), file=out)
+    else:
+        groups = _changes(result["differences"])
+        total = sum(len(changes) for changes in groups.values())
+        print(style(f"{_count(event_count, 'event')} {style.dot} "
+                    f"{_count(len(groups), 'step')} changed {style.dot} "
+                    f"{_count(total, 'change')} {style.dot} {gap_text}", "dim"), file=out)
+        width = max(len(change["path"]) for changes in groups.values() for change in changes)
+        width = min(width, 40)
+        first = _expand(result)
+        first.sort(key=lambda change: (FIRST_MUTATION_RANK[change["kind"]], change["path"]))
+        print("", file=out)
+        seqs = f"seq {result['from_seq']} {style.arrow} {result['to_seq']}"
+        print(f"{style(style.mark + ' First mutation', 'yellow', 'bold')}  "
+              f"{style(seqs, 'dim')}  "
+              f"{style(result['step'], 'bold')}  "
+              f"{style(result['source_file'] or '(unknown file)', 'dim')}", file=out)
+        print("    " + _change_line(first[0], width, style), file=out)
+        print("", file=out)
+        seq_width = max(len(f"{key[0]} {style.arrow} {key[1]}") for key in groups)
+        step_width = max(len(key[2]) for key in groups)
+        for (from_seq, to_seq, step, source_file), changes in groups.items():
+            seqs = f"{from_seq} {style.arrow} {to_seq}".rjust(seq_width)
+            print(f"{style(seqs, 'dim')}  {style(step.ljust(step_width), 'bold')}  "
+                  f"{style(source_file, 'dim')}", file=out)
+            for change in changes:
+                print("    " + _change_line(change, width, style), file=out)
+        if result["truncated"]:
+            print(style(f"... truncated: {result['omitted']} more differences not shown", "dim"),
+                  file=out)
+    for gap in gaps:
+        print(style(f"gap: no events between seq {gap['after_seq']} and {gap['before_seq']}",
+                    "yellow"), file=out)
+    if status != "no_changes":
+        print("", file=out)
+        print(style(f"full before/after values: diffkitsune diff {session_id} --verbose", "dim"),
+              file=out)
+
+
+# Full listing (--verbose)
+
+
+def _print_diff_verbose(result: dict[str, Any], session_name: str | None, out: TextIO) -> None:
     session_id = result["session_id"]
     status = result["status"]
     if status == "not_found":
@@ -174,7 +326,10 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
         events = storage.read_session_events(db_path, args.session_id) if db_path.exists() else []
         result = diff_session(args.session_id, events, args.max_differences)
         session_name = events[0]["session_name"] if events else None
-        _print_diff(result, session_name, out)
+        if args.verbose:
+            _print_diff_verbose(result, session_name, out)
+        else:
+            _print_diff(result, session_name, len(events), out)
         return EXIT_NOT_FOUND if result["status"] == "not_found" else EXIT_OK
     except sqlite3.Error as error:
         print(f"error: could not read the database: {type(error).__name__}", file=sys.stderr)

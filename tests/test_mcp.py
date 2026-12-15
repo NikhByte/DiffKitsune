@@ -63,7 +63,7 @@ def test_exactly_two_tools_and_cli_agreement(db: Path) -> None:
     assert sorted(tools) == ["diff_session", "list_sessions"]
     assert [s["session_id"] for s in sessions["sessions"]] == [SESSION]
     assert diff == diff_session(SESSION, storage.read_session_events(db, SESSION))
-    assert (diff["step"], diff["source_file"], diff["path"]) == ("billing_failed", "file_c.py", "/user/discount")
+    assert (diff["step"], diff["source_file"], diff["path"]) == ("billing_failed", "file_c.py", "/user/role")
 
 
 def test_unknown_and_short_sessions_over_stdio(db: Path) -> None:

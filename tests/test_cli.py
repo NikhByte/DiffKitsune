@@ -34,8 +34,60 @@ def db(tmp_path: Path) -> Path:
 # diff
 
 
-def test_diff_shows_first_mutation_before_all_differences(db: Path) -> None:
+def test_diff_compact_layout(db: Path) -> None:
     code, output = run("--db", str(db), "diff", "sess_acceptance_001")
+
+    assert code == 0
+    lines = output.splitlines()
+    assert lines[0] == "checkout  sess_acceptance_001"
+    assert lines[1] == "3 events \u00b7 1 step changed \u00b7 3 changes \u00b7 no gaps"
+    first = output.index("First mutation")
+    assert "seq 1 \u2192 2  billing_failed  file_c.py" in output[first:]
+    assert lines[4] == '    ~ /user/role      "admin" \u2192 null  (type changed)'
+    step = lines.index("1 \u2192 2  billing_failed  file_c.py")
+    assert lines[step + 1:step + 4] == [
+        '    ~ /user/role      "admin" \u2192 null  (type changed)',
+        '    \u2212 /user/plan      "pro"',
+        "    + /user/discount  0",
+    ]
+    assert "\033[" not in output
+    assert output.rstrip().endswith("diffkitsune diff sess_acceptance_001 --verbose")
+
+
+def test_diff_shows_only_changed_array_items(db: Path) -> None:
+    payloads = [{"board": [" ", " ", " "]}, {"board": [" ", "X", " ", {"k": 1}]},
+                {"board": [" ", "X", " ", {"k": 2}]}]
+    for seq, payload in enumerate(payloads):
+        storage.insert_event(db, {"session_id": "arr", "session_name": "arr", "seq": seq,
+                                  "step": f"s{seq}", "source_file": None, "payload": payload})
+
+    _, output = run("--db", str(db), "diff", "arr")
+
+    assert '~ /board/1    " " \u2192 "X"' in output
+    assert '+ /board/3    {"k": 1}' in output
+    assert "~ /board/3/k  1 \u2192 2" in output
+    assert '[" "' not in output
+
+
+class _Terminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+def test_diff_uses_colour_only_on_a_terminal(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    out = _Terminal()
+    cli.main(["--db", str(db), "diff", "sess_acceptance_001"], out=out)
+    assert "\033[32;1m+\033[0m" in out.getvalue()
+
+    monkeypatch.setenv("NO_COLOR", "1")
+    out = _Terminal()
+    cli.main(["--db", str(db), "diff", "sess_acceptance_001"], out=out)
+    assert "\033[" not in out.getvalue()
+
+
+def test_verbose_diff_shows_first_mutation_before_all_differences(db: Path) -> None:
+    code, output = run("--db", str(db), "diff", "sess_acceptance_001", "--verbose")
 
     assert code == 0
     first = output.index("First mutation")
@@ -45,8 +97,8 @@ def test_diff_shows_first_mutation_before_all_differences(db: Path) -> None:
     assert "step:    billing_failed" in head
     assert "file:    file_c.py" in head
     assert "seq:     1 -> 2" in head
-    assert "path:    /user/discount" in head
-    assert "before:  (missing)" in head
+    assert "path:    /user/role" in head
+    assert "before:  \"admin\"" in head
     tail = output[listing:]
     assert tail.index("/user/discount") < tail.index("/user/plan") < tail.index("/user/role")
     assert 'type_changed  /user/role  "admin" -> null' in tail
@@ -99,10 +151,11 @@ def test_diff_reports_gaps_and_truncation(db: Path) -> None:
                                   "step": f"s{seq}", "source_file": None,
                                   "payload": {"a": seq, "b": seq}})
 
-    _, output = run("--db", str(db), "diff", "gappy", "--max", "1")
+    for extra in ([], ["--verbose"]):
+        _, output = run("--db", str(db), "diff", "gappy", "--max", "1", *extra)
 
-    assert "gap: no events between seq 0 and 3" in output
-    assert "truncated: 1 more differences not shown" in output
+        assert "gap: no events between seq 0 and 3" in output
+        assert "truncated: 1 more differences not shown" in output
 
 
 # sessions

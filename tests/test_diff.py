@@ -44,16 +44,46 @@ def test_acceptance_session_matches_expected_diff_exactly() -> None:
     assert result["omitted"] == 0
 
 
-def test_acceptance_first_mutation_is_first_difference_of_first_transition() -> None:
+def test_acceptance_first_mutation_prefers_a_changed_value_in_the_first_transition() -> None:
     acceptance = load_cases()["acceptance_session"]
 
     result = diff_session(acceptance["session_id"], acceptance["events"])
 
     for field, value in acceptance["expected_first_mutation"].items():
         assert result[field] == value
-    # D1: the first difference by path order in that transition.
-    assert result["path"] == "/user/discount"
-    assert result["kind"] == "added"
+    # /user/discount (added) sorts first by path, but the changed value wins.
+    assert result["path"] == "/user/role"
+    assert result["kind"] == "type_changed"
+    assert [d["path"] for d in result["differences"]] == [
+        "/user/discount", "/user/plan", "/user/role"
+    ]
+
+
+def _first(before: dict, after: dict) -> tuple[str, str]:
+    events = [
+        {"seq": 0, "step": "a", "source_file": None, "payload": before},
+        {"seq": 1, "step": "b", "source_file": None, "payload": after},
+    ]
+    result = diff_session("s", events)
+    return result["path"], result["kind"]
+
+
+def test_first_mutation_prefers_removed_over_added() -> None:
+    assert _first({"b": 1}, {"a": 1}) == ("/b", "removed")
+
+
+def test_first_mutation_falls_back_to_added() -> None:
+    assert _first({}, {"b": 1, "a": 2}) == ("/a", "added")
+
+
+def test_first_mutation_never_skips_an_earlier_transition() -> None:
+    events = [
+        {"seq": 0, "step": "a", "source_file": None, "payload": {"x": 1}},
+        {"seq": 1, "step": "b", "source_file": None, "payload": {"x": 1, "new": True}},
+        {"seq": 2, "step": "c", "source_file": None, "payload": {"x": 2, "new": True}},
+    ]
+    result = diff_session("s", events)
+    assert (result["to_seq"], result["path"], result["kind"]) == (1, "/new", "added")
 
 
 def test_atomic_list_fixture() -> None:
