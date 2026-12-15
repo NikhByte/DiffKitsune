@@ -126,7 +126,7 @@ These contracts define DiffKitsune 1.0. Every rule here is covered by the test s
 ### pytest Plugin
 
 - Installing DiffKitsune registers a pytest plugin. It changes nothing for tests that do not use its fixture.
-- The `diffkitsune_trace` fixture gives each test its own `Trace`, named after the test's node ID.
+- The `diffkitsune_trace` fixture gives each test its own `Trace`, named after the test's node ID. A node ID over 100 characters keeps its last 99, after a leading `…`.
 - When a test that used the fixture fails in its call phase and at least one of its captures was stored (or was a duplicate), the failure report gains a `diffkitsune` section with the number of snapshots and the `diffkitsune diff SESSION_ID` command for that session.
 - The server URL comes from `--diffkitsune-url`, then the `diffkitsune_url` ini option, then the default `http://127.0.0.1:8420`. The URL rules of `Trace` apply.
 

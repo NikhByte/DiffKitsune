@@ -9,6 +9,14 @@ import pytest
 from diffkitsune.sdk import DEFAULT_URL, Trace
 
 _TRACE_KEY = pytest.StashKey[Trace]()
+MAX_NAME_LENGTH = 100  # the contract limit for session_name
+
+
+def _session_name(nodeid: str) -> str:
+    """The test's node ID; a long one keeps its end, where the test name is."""
+    if len(nodeid) <= MAX_NAME_LENGTH:
+        return nodeid
+    return "…" + nodeid[-(MAX_NAME_LENGTH - 1):]
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -26,7 +34,7 @@ def diffkitsune_trace(request: pytest.FixtureRequest) -> Trace:
     """A Trace named after the test. When the test fails, pytest prints the
     command that shows what changed between its snapshots."""
     url = request.config.getoption("diffkitsune_url") or request.config.getini("diffkitsune_url")
-    trace = Trace(request.node.nodeid, url=url)
+    trace = Trace(_session_name(request.node.nodeid), url=url)
     request.node.stash[_TRACE_KEY] = trace
     return trace
 
