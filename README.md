@@ -68,6 +68,15 @@ A three-file example that produces exactly this lives in
 python examples/checkout/gateway.py
 ```
 
+More examples, each with a bug to find:
+
+| Example | Shows |
+|---|---|
+| [`examples/etl`](examples/etl) | Following one field with `diff --path` |
+| [`examples/signup`](examples/signup) | `source_file=` naming the layer that did the work |
+| [`examples/batch`](examples/batch) | Finding one bad session among 40 with `sessions --changed` |
+| [`examples/shipping`](examples/shipping) | `@trace.step` on each stage, and the pytest plugin (`pytest examples/shipping`) |
+
 ## Capturing
 
 `Trace(name)` starts one session with a random ID. Each `capture(step, payload)`
