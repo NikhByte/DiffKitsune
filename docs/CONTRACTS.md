@@ -326,12 +326,13 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 | Command | Purpose |
 |---|---|
 | `diffkitsune up` | Start the local ingestion server |
-| `diffkitsune sessions` | List recent sessions |
+| `diffkitsune sessions [--changed POINTER] [--step STEP] [--name TEXT] [--scan N]` | List recent sessions, or find the ones that match |
 | `diffkitsune diff SESSION_ID [--verbose] [--path POINTER]` | Show deterministic adjacent-step differences |
 | `diffkitsune view SESSION_ID [--out PATH] [--force] [--path POINTER]` | Write a read-only HTML page of the diff |
 | `diffkitsune mcp` | Start the separate read-only MCP stdio process |
 
 - CLI query output comes from the same stored data and diff implementation used by MCP.
+- `sessions` filters search the `--scan` most recent sessions (default 1,000, at most 10,000), newest first, and list up to `--limit` matches. `--name` keeps sessions whose name contains the text, ignoring case. `--changed` keeps sessions with a change at or under a path filter (see Path Filter), and `--step` keeps sessions with a change at that step; given together, one change must satisfy both. Filtered by change, each row adds the step, path and values of its first matching change. When older sessions were not searched, the output says so.
 - `diffkitsune diff` must identify the first mutation before listing later changes.
 - Unknown session IDs return a clear `not_found` result and a non-zero exit code.
 - Invalid arguments return a non-zero exit code.
@@ -365,6 +366,7 @@ The MCP server exposes exactly two read-only tools:
 
 - Returns recent sessions with their ID, name, event count, and latest event time.
 - Accepts a bounded `limit`.
+- Accepts optional `changed`, `step` and `name` filters with the same meaning as `diffkitsune sessions`; filtered rows carry a `match` object with `from_seq`, `to_seq`, `step`, `source_file`, `path`, `kind`, `before` and `after`. An invalid `changed` filter returns `rejected` with error `invalid_path`.
 - Default limit: `20`.
 - Maximum limit: `100`.
 

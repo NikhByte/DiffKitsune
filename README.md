@@ -123,6 +123,16 @@ Only changes at or under that path are shown, and the first mutation is the
 first change to it. `view --path` and the MCP `diff_session` tool take the same
 filter.
 
+With many sessions, find the ones where something changed:
+
+```bash
+diffkitsune sessions --changed /total --step discounted
+diffkitsune sessions --name "order ord_0"
+```
+
+Each match shows the step, path and values of its first matching change. The
+MCP `list_sessions` tool takes the same `changed`, `step` and `name` filters.
+
 To read or share a diff in a browser, write it as one HTML page:
 
 ```bash

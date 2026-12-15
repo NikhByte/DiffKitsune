@@ -7,6 +7,10 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- `diffkitsune sessions --changed POINTER --step STEP --name TEXT` finds the
+  sessions where something changed, with the first matching change on each
+  row. The MCP `list_sessions` tool takes the same filters.
+
 - `diff --path`, `view --path` and the MCP `diff_session` `path` argument keep
   only the changes at or under a JSON Pointer, with `*` for any one segment.
 

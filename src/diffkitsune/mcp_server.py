@@ -27,15 +27,31 @@ def _unavailable() -> dict[str, Any]:
             "message": "the database could not be read"}
 
 
-def list_sessions_tool(db_path: Path, limit: int = storage.DEFAULT_SESSION_LIMIT) -> dict[str, Any]:
-    """Recent sessions with ID, name, event count and latest event time."""
+def list_sessions_tool(
+    db_path: Path,
+    limit: int = storage.DEFAULT_SESSION_LIMIT,
+    changed: str | None = None,
+    step: str | None = None,
+    name: str | None = None,
+) -> dict[str, Any]:
+    """Recent sessions with ID, name, event count and latest event time, optionally filtered."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= storage.MAX_SESSION_LIMIT:
         return {"status": "rejected", "error": "invalid_limit",
                 "message": f"limit must be between 1 and {storage.MAX_SESSION_LIMIT}"}
+    if changed is not None:
+        try:
+            validate_path_filter(changed)
+        except ValueError as error:
+            return {"status": "rejected", "error": "invalid_path", "message": str(error)}
     if not db_path.exists():
         return {"status": "ok", "sessions": [], "truncated": False}
     try:
-        sessions = storage.list_sessions(db_path, limit, read_only=True)
+        if changed is None and step is None and name is None:
+            sessions = storage.list_sessions(db_path, limit, read_only=True)
+        else:
+            from diffkitsune.search import find_sessions
+
+            sessions = find_sessions(db_path, changed, step, name, limit, read_only=True)["sessions"]
     except sqlite3.Error:
         return _unavailable()
 
@@ -115,9 +131,14 @@ def build_server(db_path: str | Path):
     server = FastMCP("diffkitsune", log_level="WARNING")
 
     @server.tool()
-    def list_sessions(limit: int = storage.DEFAULT_SESSION_LIMIT) -> dict[str, Any]:
-        """List recent DiffKitsune sessions: ID, name, event count and latest event time (limit 1-100, default 20)."""
-        return list_sessions_tool(db_path, limit)
+    def list_sessions(
+        limit: int = storage.DEFAULT_SESSION_LIMIT,
+        changed: str | None = None,
+        step: str | None = None,
+        name: str | None = None,
+    ) -> dict[str, Any]:
+        """List recent DiffKitsune sessions: ID, name, event count and latest event time (limit 1-100, default 20). Optional filters: changed (a JSON Pointer such as /total, * matches any one segment) keeps sessions with a change there, step keeps sessions with a change at that step, name keeps sessions whose name contains the text. Filtered rows include the first matching change."""
+        return list_sessions_tool(db_path, limit, changed, step, name)
 
     @server.tool()
     def diff_session(session_id: str, path: str | None = None) -> dict[str, Any]:

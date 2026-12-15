@@ -207,14 +207,18 @@ def count_session_events(path: str | Path, session_id: str, read_only: bool = Fa
 
 
 def list_sessions(
-    path: str | Path, limit: int = DEFAULT_SESSION_LIMIT, read_only: bool = False
+    path: str | Path,
+    limit: int = DEFAULT_SESSION_LIMIT,
+    read_only: bool = False,
+    max_limit: int = MAX_SESSION_LIMIT,
 ) -> list[dict[str, Any]]:
     """Return recent sessions, newest event first, then by session_id.
 
-    A session's name is the one on its lowest seq.
+    A session's name is the one on its lowest seq. max_limit lets a search
+    look further back than the listing limit allows.
     """
-    if not 1 <= limit <= MAX_SESSION_LIMIT:
-        raise ValueError(f"limit must be between 1 and {MAX_SESSION_LIMIT}")
+    if not 1 <= limit <= max_limit:
+        raise ValueError(f"limit must be between 1 and {max_limit}")
 
     with closing(connect(path, read_only)) as connection:
         rows = connection.execute(
