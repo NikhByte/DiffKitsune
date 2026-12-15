@@ -3,6 +3,17 @@
 All notable changes to DiffKitsune are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.4.0 - 2026-12-15
+
+### Added
+
+- `diffkitsune view SESSION_ID` writes a self-contained, read-only HTML page
+  of the diff: summary, first mutation, changed steps, and the full stored
+  payload of each changed step folded underneath. No scripts, no network
+  requests; every value is escaped. `--out` picks the path and `--force`
+  allows overwriting.
+- Acceptance check 15: the HTML page agrees with the CLI and holds no secret.
+
 ## 0.3.0 - 2026-12-15
 
 ### Added
