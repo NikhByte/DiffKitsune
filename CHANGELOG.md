@@ -34,7 +34,8 @@ All notable changes to DiffKitsune are listed here. Versions follow
 - `capture(..., source_file=func)` accepts a function, method, class, module or
   callable object and records the file that defines it, so a loop that
   captures after each stage credits the right file.
-- Three more examples: `examples/etl`, `examples/signup` and `examples/batch`.
+- Four more examples: `examples/etl`, `examples/signup`, `examples/batch` and
+  `examples/shipping` (the step decorator and the pytest plugin).
 - `diffkitsune --version`.
 - Performance budgets for 1,000 events of about 10 KB: capture under 10 ms per
   event, `diff` and `view` under 2 seconds.
