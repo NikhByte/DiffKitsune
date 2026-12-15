@@ -258,7 +258,7 @@ Stored value:
 - Database migrations must be explicit and testable.
 - The Day Zero schema is defined in `src/diffkitsune/migrations/001_create_events.sql`, shipped inside the package, and contains only the `events` table.
 - Each storage operation owns its SQLite connection; request threads never share one unsafe default connection.
-- Automatic retention and deletion are unsupported.
+- Automatic retention is unsupported; data is deleted only by `diffkitsune prune` (see Prune Contract).
 
 ## HTTP Ingestion Contract
 
@@ -339,6 +339,7 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 | `diffkitsune diff SESSION_ID [--verbose] [--path POINTER]` | Show deterministic adjacent-step differences |
 | `diffkitsune view SESSION_ID [--out PATH] [--force] [--path POINTER]` | Write a read-only HTML page of the diff |
 | `diffkitsune compare SESSION_A SESSION_B [--path POINTER] [--max N]` | Compare two runs step by step |
+| `diffkitsune prune [SESSION_ID ...] [--older-than AGE] [--keep N] [--dry-run]` | Delete whole sessions |
 | `diffkitsune mcp` | Start the separate read-only MCP stdio process |
 
 - CLI query output comes from the same stored data and diff implementation used by MCP.
@@ -364,6 +365,19 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 - The result status is `diverged`, `same` (every pair matches), or `not_found` with the `missing` session IDs. `not_found` exits with code 1.
 - At most `--max` differences are listed (default 1,000); `truncated` and `omitted` report the rest.
 - Both sessions are read with the database opened read-only.
+
+## Prune Contract
+
+`diffkitsune prune` is the only command that deletes data. It always deletes whole sessions.
+
+- With session IDs, exactly those sessions are deleted. If any ID is unknown, nothing is deleted, the missing IDs are reported as `not_found`, and the exit code is 1.
+- Otherwise at least one rule is required, and a session is deleted only when it meets every rule given: `--older-than AGE` matches a session whose latest event is older than AGE (a positive whole number followed by `m`, `h`, `d` or `w`), and `--keep N` spares the N sessions with the most recent latest event. Session IDs cannot be combined with rules.
+- Selection and deletion happen in one write transaction.
+- After deleting, the WAL is checkpointed and the database is vacuumed so the space is returned.
+- `--dry-run` lists the sessions that match and deletes nothing.
+- The output lists the matching sessions like `sessions` does, then one summary line with the session and event counts.
+- Missing arguments or a malformed AGE are usage errors (exit code 2).
+- MCP tools stay read-only; pruning is a CLI-only operation.
 
 ## HTML View Contract
 
