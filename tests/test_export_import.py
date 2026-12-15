@@ -208,3 +208,11 @@ def test_export_session_uses_the_first_name() -> None:
     document = transfer.export_session(events)
     assert document["session_name"] == "first"
     assert [e["session_name"] for e in document["events"]] == ["first", "second"]
+
+
+def test_export_layout_is_one_event_per_line(source: Path, tmp_path: Path) -> None:
+    lines = export_to(source, tmp_path).read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "{" and lines[-1] == "}"
+    assert lines[1] == '  "format": "diffkitsune-session",'
+    events = [line for line in lines if line.startswith('    {"seq": ')]
+    assert len(events) == 3

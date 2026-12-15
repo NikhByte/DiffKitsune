@@ -534,14 +534,14 @@ def _write_view(args: argparse.Namespace, db_path, out: TextIO) -> int:
 
 
 def _export(args: argparse.Namespace, db_path, out: TextIO) -> int:
-    from diffkitsune.transfer import export_session
+    from diffkitsune.transfer import export_session, export_text
 
     events = (storage.read_session_events(db_path, args.session_id, read_only=True)
               if db_path.exists() else [])
     if not events:
         print(f"not_found: no session with id {args.session_id}", file=out)
         return EXIT_NOT_FOUND
-    text = json.dumps(export_session(events), ensure_ascii=False, indent=2) + "\n"
+    text = export_text(export_session(events))
     if args.out == "-":
         out.write(text)
         return EXIT_OK

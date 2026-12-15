@@ -386,7 +386,7 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 }
 ```
 
-- Export reads the database read-only. Events are in `seq` order and their payloads are the stored, already scrubbed values.
+- Export reads the database read-only. Events are in `seq` order and their payloads are the stored, already scrubbed values. The file is UTF-8 JSON with one top-level field per line and one event per line.
 - The file defaults to `diffkitsune-SESSION_ID.json` in the working directory; `--out -` writes to standard output. An existing file is not overwritten without `--force`. An unknown session is `not_found` with exit code 1.
 - Import reads a file, or standard input for `-`, as strict JSON (the same parser as the HTTP endpoint). `format` must be `diffkitsune-session` and `format_version` must be `1`.
 - Each event must have only the fields above. With the document's `session_id`, or the one given by `--as`, it must pass the Event Request Contract, including the 262,144-byte limit; `created_at_utc` must have the stored `YYYY-MM-DDTHH:MM:SS.mmmZ` form and is kept. A `seq` may appear once.
