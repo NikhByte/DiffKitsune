@@ -7,6 +7,9 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- `diffkitsune prune` deletes whole sessions by ID, by age (`--older-than 7d`)
+  or beyond the newest N (`--keep 20`), then gives the space back.
+  `--dry-run` shows what would go.
 - A pytest plugin: the `diffkitsune_trace` fixture gives each test its own
   session, and a failing test's report ends with the `diffkitsune diff`
   command for it. `--diffkitsune-url` or the `diffkitsune_url` ini option

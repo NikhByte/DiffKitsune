@@ -237,6 +237,21 @@ starts the HTTP server, and keeps every response under 256 KiB. Register it in
 your MCP client with the command `diffkitsune mcp` (add `--db PATH` if you use a
 non-default database).
 
+## Cleaning Up
+
+Sessions stay in the database until you delete them. `prune` deletes whole
+sessions, by ID, by age, or everything but the newest few, and gives the space
+back. Add `--dry-run` first to see what would go:
+
+```console
+$ diffkitsune prune --older-than 7d --dry-run
+$ diffkitsune prune --older-than 7d --keep 20   # older than a week, and not among the newest 20
+$ diffkitsune prune sess_… sess_…
+```
+
+Ages are written as `30m`, `12h`, `7d` or `4w` and count from each session's
+latest event.
+
 ## Configuration
 
 | Setting | How to set it | Default |

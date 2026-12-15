@@ -1,8 +1,10 @@
-"""Command-line interface: diffkitsune up | sessions | diff SESSION_ID | view SESSION_ID | mcp."""
+"""Command-line interface: diffkitsune up | sessions | diff | view | compare | prune | mcp."""
 
 import argparse
+import datetime
 import json
 import os
+import re
 import sqlite3
 import sys
 from typing import Any, TextIO
@@ -57,6 +59,22 @@ def _path_filter(text: str) -> str:
         return validate_path_filter(text)
     except ValueError as error:
         raise argparse.ArgumentTypeError(str(error)) from None
+
+
+_DURATION_UNITS = {"m": "minutes", "h": "hours", "d": "days", "w": "weeks"}
+
+
+def _duration(text: str) -> datetime.timedelta:
+    match = re.fullmatch(r"([0-9]{1,6})([mhdw])", text)
+    if not match or int(match.group(1)) == 0:
+        raise argparse.ArgumentTypeError("must be a positive number with m, h, d or w, such as 7d")
+    return datetime.timedelta(**{_DURATION_UNITS[match.group(2)]: int(match.group(1))})
+
+
+def _utc_cutoff(age: datetime.timedelta) -> str:
+    """The UTC time `age` ago, in the stored created_at_utc format."""
+    moment = datetime.datetime.now(datetime.UTC) - age
+    return f"{moment:%Y-%m-%dT%H:%M:%S}.{moment.microsecond // 1000:03d}Z"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -130,6 +148,19 @@ def build_parser() -> argparse.ArgumentParser:
         dest="max_differences",
         help="most differences to list (default: 1000)",
     )
+    prune = commands.add_parser(
+        "prune", help="delete whole sessions, by ID, by age or beyond the newest N"
+    )
+    prune.add_argument("session_ids", nargs="*", metavar="SESSION_ID", help="sessions to delete")
+    prune.add_argument(
+        "--older-than", type=_duration, metavar="AGE",
+        help="sessions whose latest event is older than AGE, such as 30m, 12h, 7d or 4w",
+    )
+    prune.add_argument(
+        "--keep", type=_bounded(0, 1_000_000), metavar="N", help="never delete the N most recent sessions"
+    )
+    prune.add_argument("--dry-run", action="store_true", help="list what would be deleted, delete nothing")
+
     commands.add_parser(
         "mcp", help="serve the read-only MCP tools over stdio (no HTTP server)"
     )
@@ -465,9 +496,39 @@ def _write_view(args: argparse.Namespace, db_path, out: TextIO) -> int:
     return EXIT_OK
 
 
+def _prune(args: argparse.Namespace, db_path, out: TextIO) -> int:
+    before = _utc_cutoff(args.older_than) if args.older_than else None
+    if not db_path.exists():
+        if args.session_ids:
+            print(f"not_found: no session with id {', '.join(args.session_ids)}", file=out)
+            return EXIT_NOT_FOUND
+        print("No sessions to delete.", file=out)
+        return EXIT_OK
+    result = storage.prune_sessions(
+        db_path, before=before, keep=args.keep, session_ids=args.session_ids or None, dry_run=args.dry_run
+    )
+    if result["status"] == "not_found":
+        print(f"not_found: no session with id {', '.join(result['missing'])}; nothing deleted", file=out)
+        return EXIT_NOT_FOUND
+    if not result["sessions"]:
+        print("No sessions to delete.", file=out)
+        return EXIT_OK
+    _print_sessions(result["sessions"], out)
+    counted = f"{_count(len(result['sessions']), 'session')} ({_count(result['events'], 'event')})"
+    summary = f"Would delete {counted}; nothing deleted." if args.dry_run else f"Deleted {counted}."
+    print(f"\n{summary}", file=out)
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
     out = sys.stdout if out is None else out
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "prune":
+        if not (args.session_ids or args.older_than or args.keep is not None):
+            parser.error("prune needs SESSION_ID, --older-than or --keep")
+        if args.session_ids and (args.older_than or args.keep is not None):
+            parser.error("prune takes SESSION_IDs or --older-than/--keep, not both")
     db_path = storage.resolve_db_path(args.db)
 
     if args.command == "up":
@@ -504,6 +565,9 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
 
         if args.command == "view":
             return _write_view(args, db_path, out)
+
+        if args.command == "prune":
+            return _prune(args, db_path, out)
 
         events = storage.read_session_events(db_path, args.session_id) if db_path.exists() else []
         result = diff_session(args.session_id, events, args.max_differences, args.path)

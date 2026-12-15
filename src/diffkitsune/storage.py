@@ -206,6 +206,24 @@ def count_session_events(path: str | Path, session_id: str, read_only: bool = Fa
         ).fetchone()[0]
 
 
+_SESSIONS_SQL = """
+    SELECT
+        e.session_id,
+        (
+            SELECT f.session_name
+            FROM events AS f
+            WHERE f.session_id = e.session_id
+            ORDER BY f.seq ASC
+            LIMIT 1
+        ) AS session_name,
+        COUNT(*) AS event_count,
+        MAX(e.created_at_utc) AS latest_event_at_utc
+    FROM events AS e
+    GROUP BY e.session_id
+    ORDER BY latest_event_at_utc DESC, e.session_id ASC
+"""
+
+
 def list_sessions(
     path: str | Path,
     limit: int = DEFAULT_SESSION_LIMIT,
@@ -222,23 +240,7 @@ def list_sessions(
 
     with closing(connect(path, read_only)) as connection:
         rows = connection.execute(
-            """
-            SELECT
-                e.session_id,
-                (
-                    SELECT f.session_name
-                    FROM events AS f
-                    WHERE f.session_id = e.session_id
-                    ORDER BY f.seq ASC
-                    LIMIT 1
-                ) AS session_name,
-                COUNT(*) AS event_count,
-                MAX(e.created_at_utc) AS latest_event_at_utc
-            FROM events AS e
-            GROUP BY e.session_id
-            ORDER BY latest_event_at_utc DESC, e.session_id ASC
-            LIMIT ?
-            """,
+            _SESSIONS_SQL + " LIMIT ?",
             (limit,),
         ).fetchall()
 
@@ -251,3 +253,66 @@ def list_sessions(
         }
         for row in rows
     ]
+
+
+def prune_sessions(
+    path: str | Path,
+    *,
+    before: str | None = None,
+    keep: int | None = None,
+    session_ids: list[str] | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Delete whole sessions and return {"status", "sessions", "events"}.
+
+    With session_ids, exactly those sessions are deleted; if any is unknown,
+    nothing is deleted and status is "not_found" with the "missing" IDs.
+    Otherwise a session is deleted when it meets every rule given: its
+    latest event is older than `before` (a UTC timestamp in the stored
+    format), and it is not one of the `keep` most recent sessions.
+    Selection and deletion run in one transaction, so a session that gains
+    an event meanwhile is judged on it. dry_run selects without deleting.
+    """
+    if session_ids is None and before is None and keep is None:
+        raise ValueError("give session IDs, before or keep")
+    if keep is not None and keep < 0:
+        raise ValueError("keep must not be negative")
+
+    with closing(connect(path)) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            rows = [
+                {"session_id": r[0], "session_name": r[1], "event_count": r[2], "latest_event_at_utc": r[3]}
+                for r in connection.execute(_SESSIONS_SQL).fetchall()
+            ]
+            if session_ids is not None:
+                wanted = list(dict.fromkeys(session_ids))
+                known = {row["session_id"] for row in rows}
+                missing = [sid for sid in wanted if sid not in known]
+                if missing:
+                    connection.execute("ROLLBACK")
+                    return {"status": "not_found", "missing": missing, "sessions": [], "events": 0}
+                chosen = [row for row in rows if row["session_id"] in set(wanted)]
+            else:
+                chosen = rows[keep:] if keep is not None else rows
+                if before is not None:
+                    chosen = [row for row in chosen if row["latest_event_at_utc"] < before]
+            if not dry_run and chosen:
+                connection.executemany(
+                    "DELETE FROM events WHERE session_id = ?",
+                    [(row["session_id"],) for row in chosen],
+                )
+            connection.execute("COMMIT")
+        except BaseException:
+            connection.execute("ROLLBACK")
+            raise
+        if not dry_run and chosen:
+            # Give the space back and leave no deleted pages in the WAL.
+            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            connection.execute("VACUUM")
+
+    return {
+        "status": "dry_run" if dry_run else "pruned",
+        "sessions": chosen,
+        "events": sum(row["event_count"] for row in chosen),
+    }
