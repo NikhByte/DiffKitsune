@@ -7,6 +7,10 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- A pytest plugin: the `diffkitsune_trace` fixture gives each test its own
+  session, and a failing test's report ends with the `diffkitsune diff`
+  command for it. `--diffkitsune-url` or the `diffkitsune_url` ini option
+  picks the server.
 - `@trace.step("name")` captures a function's return value after each call,
   credited to the file that defines the function. Works on `async def`
   functions too.

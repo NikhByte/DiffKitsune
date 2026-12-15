@@ -100,6 +100,32 @@ A return value that is not a JSON object is recorded as `{"return": value}`.
 The function's result and exceptions are never changed, nothing is captured
 when it raises, and `async def` functions work too.
 
+### In pytest
+
+DiffKitsune ships a pytest plugin. Ask for the `diffkitsune_trace` fixture and
+each test gets its own session, named after the test. When the test fails,
+pytest prints the command to see what changed:
+
+```python
+def test_checkout(diffkitsune_trace):
+    order = load_order("ord_1001")
+    diffkitsune_trace.capture("loaded", order)
+    order = apply_discount(order)
+    diffkitsune_trace.capture("discounted", order)
+    assert order["total"] == 90
+```
+
+```text
+------------------------------ diffkitsune ------------------------------
+2 snapshots recorded. See what changed:
+  diffkitsune diff sess_…
+```
+
+Point it at another server with `--diffkitsune-url` or the `diffkitsune_url`
+ini option. Tests that do not use the fixture are not affected.
+
+### Results and errors
+
 `capture()` never raises into your program. It returns a result whose `status`
 is `stored`, `duplicate`, `conflict`, `rejected` or `unavailable`. If the
 server is not running, it returns `unavailable` within 0.25 seconds and prints

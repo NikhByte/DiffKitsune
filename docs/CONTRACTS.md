@@ -123,6 +123,13 @@ These contracts define DiffKitsune 1.0. Every rule here is covered by the test s
 - Network errors and timeouts return an `unavailable` capture outcome instead of raising into the host application.
 - The SDK never modifies the caller's payload object. It builds a separate JSON value from it, using only the conversions below, and does not summarize the payload or ask an LLM to interpret it.
 
+### pytest Plugin
+
+- Installing DiffKitsune registers a pytest plugin. It changes nothing for tests that do not use its fixture.
+- The `diffkitsune_trace` fixture gives each test its own `Trace`, named after the test's node ID.
+- When a test that used the fixture fails in its call phase and at least one of its captures was stored (or was a duplicate), the failure report gains a `diffkitsune` section with the number of snapshots and the `diffkitsune diff SESSION_ID` command for that session.
+- The server URL comes from `--diffkitsune-url`, then the `diffkitsune_url` ini option, then the default `http://127.0.0.1:8420`. The URL rules of `Trace` apply.
+
 ### Payload Conversion
 
 The SDK accepts common Python values as payloads and converts them to JSON before sending. Conversion applies at every depth, not only at the root.
