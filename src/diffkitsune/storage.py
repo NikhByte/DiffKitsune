@@ -44,12 +44,20 @@ def resolve_db_path(
     return path
 
 
-def connect(path: str | Path) -> sqlite3.Connection:
-    """Open a new connection in WAL mode with the contract busy timeout.
+def connect(path: str | Path, read_only: bool = False) -> sqlite3.Connection:
+    """Open a new connection with the contract busy timeout.
 
-    The connection is in autocommit mode; callers that write start their
-    own transaction.
+    A writable connection switches the database to WAL mode; a read-only one
+    uses SQLite's mode=ro and fails if the file does not exist. Connections
+    are in autocommit mode; callers that write start their own transaction.
     """
+    if read_only:
+        uri = Path(path).resolve().as_uri() + "?mode=ro"
+        connection = sqlite3.connect(
+            uri, uri=True, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None
+        )
+        connection.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+        return connection
     connection = sqlite3.connect(
         path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None
     )
@@ -141,9 +149,17 @@ def insert_event(path: str | Path, event: Mapping[str, Any]) -> dict[str, Any]:
     return {"status": status, "session_id": key[0], "seq": key[1]}
 
 
-def read_session_events(path: str | Path, session_id: str) -> list[dict[str, Any]]:
-    """Return a session's events in ascending seq order; [] if it is unknown."""
-    with closing(connect(path)) as connection:
+def read_session_events(
+    path: str | Path,
+    session_id: str,
+    limit: int | None = None,
+    read_only: bool = False,
+) -> list[dict[str, Any]]:
+    """Return a session's events in ascending seq order; [] if it is unknown.
+
+    With a limit, only the first `limit` events by seq are returned.
+    """
+    with closing(connect(path, read_only)) as connection:
         rows = connection.execute(
             """
             SELECT session_id, session_name, seq, step, source_file,
@@ -151,8 +167,9 @@ def read_session_events(path: str | Path, session_id: str) -> list[dict[str, Any
             FROM events
             WHERE session_id = ?
             ORDER BY seq ASC
+            LIMIT ?
             """,
-            (session_id,),
+            (session_id, -1 if limit is None else limit),
         ).fetchall()
 
     return [
@@ -169,8 +186,16 @@ def read_session_events(path: str | Path, session_id: str) -> list[dict[str, Any
     ]
 
 
+def count_session_events(path: str | Path, session_id: str, read_only: bool = False) -> int:
+    """Return how many events a session has."""
+    with closing(connect(path, read_only)) as connection:
+        return connection.execute(
+            "SELECT COUNT(*) FROM events WHERE session_id = ?", (session_id,)
+        ).fetchone()[0]
+
+
 def list_sessions(
-    path: str | Path, limit: int = DEFAULT_SESSION_LIMIT
+    path: str | Path, limit: int = DEFAULT_SESSION_LIMIT, read_only: bool = False
 ) -> list[dict[str, Any]]:
     """Return recent sessions, newest event first, then by session_id.
 
@@ -179,7 +204,7 @@ def list_sessions(
     if not 1 <= limit <= MAX_SESSION_LIMIT:
         raise ValueError(f"limit must be between 1 and {MAX_SESSION_LIMIT}")
 
-    with closing(connect(path)) as connection:
+    with closing(connect(path, read_only)) as connection:
         rows = connection.execute(
             """
             SELECT

@@ -40,10 +40,57 @@ python -m pip install -e '.[dev]'
 python -m pytest
 ```
 
+## Quick Start
+
+Start the local server in one terminal:
+
+```bash
+diffkitsune up
+```
+
+Capture snapshots from your program:
+
+```python
+from diffkitsune import Trace
+
+trace = Trace("checkout")
+trace.capture("gateway_received", order)
+trace.capture("auth_checked", order)
+```
+
+`capture()` never raises into your program. It returns a result whose
+`status` is `stored`, `duplicate`, `conflict`, `rejected` or `unavailable`.
+If the server is not running, it returns `unavailable` within 0.25 seconds.
+
+Find the first change:
+
+```bash
+diffkitsune sessions
+diffkitsune diff SESSION_ID
+```
+
+A three-file example lives in [`examples/checkout`](examples/checkout):
+
+```bash
+python examples/checkout/gateway.py
+```
+
+The database path is `--db`, then `$DIFFKITSUNE_DB`, then
+`~/.diffkitsune/diffkitsune.db`.
+
+## MCP Tools
+
+`diffkitsune mcp` serves two read-only tools over stdio, `list_sessions` and
+`diff_session`, for an AI coding agent. It opens the database read-only, never
+starts the HTTP server, and keeps every response under 256 KiB. Register it in
+your MCP client with the command `diffkitsune mcp` (add `--db PATH` if you use a
+non-default database).
+
 ## Current Status
 
-The project skeleton, MVP contracts, and acceptance fixtures are complete. Core
-capture, storage, diff, CLI, and MCP behaviour has not been implemented yet.
+Done: secret scrubbing, SQLite storage, the diff engine, the HTTP ingestion
+server, the Python SDK, the `up`, `sessions`, `diff` and `mcp` commands, and
+the three-file example. Not done yet: the full manual acceptance run.
 
 ## Rule for AI-Assisted Development
 

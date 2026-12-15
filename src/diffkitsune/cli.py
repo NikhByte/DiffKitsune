@@ -1,4 +1,4 @@
-"""Command-line interface: diffkitsune up | sessions | diff SESSION_ID."""
+"""Command-line interface: diffkitsune up | sessions | diff SESSION_ID | mcp."""
 
 import argparse
 import json
@@ -68,6 +68,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_MAX_DIFFERENCES,
         dest="max_differences",
         help="most differences to list (default: 1000)",
+    )
+    commands.add_parser(
+        "mcp", help="serve the two read-only MCP tools over stdio (no HTTP server)"
     )
     return parser
 
@@ -154,6 +157,12 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
         from diffkitsune.server import run
 
         run(db_path, port=args.port)
+        return EXIT_OK
+
+    if args.command == "mcp":
+        from diffkitsune.mcp_server import run as run_mcp
+
+        run_mcp(db_path)
         return EXIT_OK
 
     try:
