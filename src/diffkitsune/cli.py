@@ -81,6 +81,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=storage.DEFAULT_SESSION_LIMIT,
         help="how many sessions to show (1-100, default: 20)",
     )
+    sessions.add_argument("--changed", type=_path_filter, metavar="POINTER",
+                          help="only sessions with a change at or under this JSON Pointer")
+    sessions.add_argument("--step", help="only sessions with a change at this step")
+    sessions.add_argument("--name", help="only sessions whose name contains this text")
+    sessions.add_argument(
+        "--scan",
+        type=_bounded(1, 10_000),
+        default=1000,
+        help="how many recent sessions to search when filtering (default: 1000)",
+    )
 
     diff = commands.add_parser("diff", help="show adjacent-step differences for a session")
     diff.add_argument("session_id")
@@ -134,6 +144,37 @@ def _print_sessions(rows: list[dict[str, Any]], out: TextIO) -> None:
             f"{row['event_count']:>6}  {row['latest_event_at_utc']}",
             file=out,
         )
+
+
+def _short(value: Any, width: int = 24) -> str:
+    text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return text if len(text) <= width else text[: width - 1] + "\u2026"
+
+
+def _print_found(found: dict[str, Any], scan: int, out: TextIO) -> None:
+    rows = found["sessions"]
+    if not rows:
+        print("No sessions match.", file=out)
+    elif "match" not in rows[0]:
+        _print_sessions(rows, out)
+    else:
+        id_width = max(len("SESSION"), *(len(row["session_id"]) for row in rows))
+        name_width = max(len("NAME"), *(len(row["session_name"]) for row in rows))
+        print(f"{'SESSION':<{id_width}}  {'NAME':<{name_width}}  {'EVENTS':>6}  "
+              f"{'LATEST (UTC)':<24}  MATCH", file=out)
+        for row in rows:
+            match = row["match"]
+            if match["kind"] == "added":
+                change = f"+ {_short(match['after'])}"
+            elif match["kind"] == "removed":
+                change = f"\u2212 {_short(match['before'])}"
+            else:
+                change = f"{_short(match['before'])} \u2192 {_short(match['after'])}"
+            print(f"{row['session_id']:<{id_width}}  {row['session_name']:<{name_width}}  "
+                  f"{row['event_count']:>6}  {row['latest_event_at_utc']:<24}  "
+                  f"{match['step']}  {match['path']}  {change}", file=out)
+    if found["more_to_scan"]:
+        print(f"Searched the {scan} most recent sessions; use --scan to search more.", file=out)
 
 
 # Compact diff layout
@@ -366,8 +407,15 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
 
     try:
         if args.command == "sessions":
-            rows = storage.list_sessions(db_path, args.limit) if db_path.exists() else []
-            _print_sessions(rows, out)
+            if args.changed is None and args.step is None and args.name is None:
+                rows = storage.list_sessions(db_path, args.limit) if db_path.exists() else []
+                _print_sessions(rows, out)
+                return EXIT_OK
+            from diffkitsune.search import find_sessions
+
+            found = (find_sessions(db_path, args.changed, args.step, args.name, args.limit, args.scan)
+                     if db_path.exists() else {"sessions": [], "more_to_scan": False})
+            _print_found(found, args.scan, out)
             return EXIT_OK
 
         if args.command == "view":
