@@ -2,11 +2,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from test_server import LiveServer
 
 from diffkitsune import Trace, storage
 from diffkitsune.diff import diff_session
-from test_server import LiveServer
-
 
 EXAMPLE_DIR = Path(__file__).parents[1] / "examples" / "checkout"
 

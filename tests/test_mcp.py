@@ -12,7 +12,6 @@ from mcp.client.stdio import stdio_client
 from diffkitsune import cli, mcp_server, storage
 from diffkitsune.diff import diff_session
 
-
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "telemetry_cases.json"
 SESSION = "sess_acceptance_001"
 

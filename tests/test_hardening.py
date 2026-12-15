@@ -9,11 +9,11 @@ import time
 from pathlib import Path
 
 import pytest
+from test_server import LiveServer
 
 import diffkitsune
 from diffkitsune import Trace, cli, storage
 from diffkitsune.diff import diff_session
-from test_server import LiveServer
 
 
 def run(*argv: str) -> tuple[int, str]:
@@ -89,7 +89,9 @@ def test_eight_threads_capturing_at_once_lose_no_events(db: Path) -> None:
 
 
 @pytest.mark.parametrize("command", [["sessions"], ["diff", "sess_x"], ["view", "sess_x"]])
-def test_corrupt_database_gives_a_clear_error(corrupt_db: Path, tmp_path: Path, command, capsys, monkeypatch) -> None:
+def test_corrupt_database_gives_a_clear_error(
+    corrupt_db: Path, tmp_path: Path, command, capsys, monkeypatch
+) -> None:
     monkeypatch.chdir(tmp_path)
 
     code, _ = run("--db", str(corrupt_db), *command)
@@ -146,6 +148,11 @@ def test_performance_budgets(db: Path, tmp_path: Path) -> None:
     view_seconds = time.monotonic() - started
 
     assert code == view_code == 0
+    # Coverage tracing slows Python down severalfold; keep the budgets meaningful under it.
+    slack = 4 if sys.gettrace() is not None else 1
+    per_event, diff_seconds, view_seconds = (
+        per_event / slack, diff_seconds / slack, view_seconds / slack
+    )
     assert per_event < 0.010, f"capture took {per_event * 1000:.1f} ms per event"
     assert diff_seconds < 2.0, f"diff took {diff_seconds:.2f} s"
     assert view_seconds < 2.0, f"view took {view_seconds:.2f} s"

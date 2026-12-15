@@ -8,7 +8,6 @@ import pytest
 
 from diffkitsune import cli, storage
 
-
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "telemetry_cases.json"
 
 

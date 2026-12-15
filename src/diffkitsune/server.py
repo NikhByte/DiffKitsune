@@ -121,7 +121,9 @@ def create_app(db_path: str | Path, redact_keys: frozenset[str] | None = None) -
             return _rejected(400, error.code, error.message)
 
         try:
-            result: dict[str, Any] = await run_in_threadpool(storage.insert_event, db_path, event, redact_keys)
+            result: dict[str, Any] = await run_in_threadpool(
+                storage.insert_event, db_path, event, redact_keys
+            )
         except sqlite3.OperationalError:
             return _error(503, "unavailable", "storage_unavailable", "storage is temporarily unavailable")
         except sqlite3.Error:

@@ -13,7 +13,6 @@ import uvicorn
 from diffkitsune import storage
 from diffkitsune.server import create_app
 
-
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "telemetry_cases.json"
 FAKE_SECRETS = [
     "fake-secret-for-tests",

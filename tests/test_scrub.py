@@ -4,7 +4,6 @@ from pathlib import Path
 
 from diffkitsune.scrub import REDACTED, scrub
 
-
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "telemetry_cases.json"
 
 

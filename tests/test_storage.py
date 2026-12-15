@@ -17,7 +17,6 @@ from diffkitsune.storage import (
     resolve_db_path,
 )
 
-
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "telemetry_cases.json"
 FAKE_SECRETS = [
     "fake-secret-for-tests",

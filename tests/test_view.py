@@ -10,7 +10,6 @@ import pytest
 from diffkitsune import cli, storage
 from diffkitsune.diff import diff_session
 
-
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "telemetry_cases.json"
 GOLDEN_PATH = Path(__file__).parent / "fixtures" / "view_acceptance.html"
 

@@ -82,7 +82,7 @@ def _to_json(value: Any, path_ids: frozenset = frozenset()) -> Any:
             converted[key] = _to_json(item, inner)
         return converted
     if isinstance(value, tuple) and hasattr(type(value), "_fields"):
-        return {name: _to_json(item, inner) for name, item in zip(value._fields, value)}
+        return {name: _to_json(item, inner) for name, item in zip(value._fields, value, strict=True)}
     if isinstance(value, (list, tuple)):
         return [_to_json(item, inner) for item in value]
     if isinstance(value, (set, frozenset)):

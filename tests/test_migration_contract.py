@@ -1,7 +1,6 @@
 import sqlite3
 from pathlib import Path
 
-
 MIGRATION_PATH = (
     Path(__file__).parents[1] / "src" / "diffkitsune" / "migrations" / "001_create_events.sql"
 )

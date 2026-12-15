@@ -34,14 +34,18 @@ POSITIVE = {
     "stripe_test": "sk" + "_test_" + ALNUM[:24],
     "stripe_restricted": "rk" + "_live_" + ALNUM[:20],
     "google": "AI" + "za" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q",
-    "embedded_in_url": "https://api.example.com/v1?key=" + "AI" + "za" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q&x=1",
+    "embedded_in_url": (
+        "https://api.example.com/v1?key=" + "AI" + "za" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q&x=1"
+    ),
     "embedded_in_log": "auth failed for token " + "gh" + "p_" + ALNUM[:36] + " at 10:42",
 }
 
 NEGATIVE = {
     "uuid": "12345678-1234-5678-1234-567812345678",
     "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-    "base64_image": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    "base64_image": (
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+    ),
     "prose": "The skeleton key opened the private office; tokens were handed out at noon.",
     "akia_too_short": "AK" + "IA" + "ABC123",
     "akia_inside_word": "XAK" + "IA" + "ABCDEFGHIJ234567",
@@ -114,6 +118,7 @@ def test_extra_keys_add_to_the_built_in_list() -> None:
 
 def test_server_redacts_patterns_and_env_keys_before_storing(tmp_path, monkeypatch, caplog) -> None:
     from test_server import LiveServer
+
     from diffkitsune import storage
 
     monkeypatch.setenv("DIFFKITSUNE_REDACT_KEYS", "ssn")
@@ -138,6 +143,7 @@ def test_server_redacts_patterns_and_env_keys_before_storing(tmp_path, monkeypat
 
 def test_explicit_redact_keys_override_the_environment(tmp_path, monkeypatch) -> None:
     from test_server import LiveServer
+
     from diffkitsune import storage
 
     monkeypatch.setenv("DIFFKITSUNE_REDACT_KEYS", "ssn")

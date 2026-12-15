@@ -5,7 +5,6 @@ import pytest
 
 from diffkitsune.validation import ValidationError, parse_body, validate_event
 
-
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "telemetry_cases.json"
 SECRET = "do-not-echo-this-value"
 

@@ -1,7 +1,6 @@
 import json
 from pathlib import Path
 
-
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "telemetry_cases.json"
 
 

@@ -5,19 +5,18 @@ import decimal
 import enum
 import json
 import os
+import pathlib
 import socket
 import threading
 import time
 import typing
 import uuid
-import pathlib
 from pathlib import Path
 
 import pytest
-
-from diffkitsune import Trace, storage
 from test_server import LiveServer
 
+from diffkitsune import Trace, storage
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "telemetry_cases.json"
 
@@ -224,7 +223,7 @@ def test_dataclass_payload_is_sent_as_its_fields(server: LiveServer, db: Path) -
     order = Order(
         order_id=uuid.UUID("12345678-1234-5678-1234-567812345678"),
         total=decimal.Decimal("19.90"),
-        placed=datetime.datetime(2026, 12, 15, 9, 30, tzinfo=datetime.timezone.utc),
+        placed=datetime.datetime(2026, 12, 15, 9, 30, tzinfo=datetime.UTC),
         address=Address(city="Pune", tags=frozenset({"b", "a"})),
     )
     trace = trace_for(server)

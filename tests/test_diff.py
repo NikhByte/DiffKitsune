@@ -8,7 +8,6 @@ import pytest
 import diffkitsune.diff as diff_module
 from diffkitsune.diff import DEFAULT_MAX_DIFFERENCES, diff_payloads, diff_session
 
-
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "telemetry_cases.json"
 
 
@@ -20,7 +19,7 @@ def make_events(*payloads: dict, seqs: list[int] | None = None) -> list[dict]:
     seqs = seqs if seqs is not None else list(range(len(payloads)))
     return [
         {"seq": seq, "step": f"step_{seq}", "source_file": f"file_{seq}.py", "payload": payload}
-        for seq, payload in zip(seqs, payloads)
+        for seq, payload in zip(seqs, payloads, strict=True)
     ]
 
 

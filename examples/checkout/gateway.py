@@ -8,6 +8,7 @@ then inspect it with `diffkitsune diff SESSION_ID`.
 """
 
 import auth
+
 from diffkitsune import Trace
 
 

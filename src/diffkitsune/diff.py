@@ -120,7 +120,7 @@ def diff_session(
 
     differences: list[dict[str, Any]] = []
     gaps: list[dict[str, int]] = []
-    for previous, current in zip(ordered, ordered[1:]):
+    for previous, current in zip(ordered, ordered[1:], strict=False):
         if current["seq"] == previous["seq"]:
             raise ValueError(f"seq {current['seq']} appears more than once")
         if current["seq"] != previous["seq"] + 1:
