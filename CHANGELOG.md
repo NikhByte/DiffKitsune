@@ -5,21 +5,17 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ## Unreleased
 
-### Changed
-
-- Changed arrays are split by content when that needs fewer changes: a set or
-  list that gains one item shows as one addition instead of every later index
-  shifting. Fixed-shape arrays keep the index-by-index view.
-
 ### Added
-
-- `diffkitsune sessions --changed POINTER --step STEP --name TEXT` finds the
-  sessions where something changed, with the first matching change on each
-  row. The MCP `list_sessions` tool takes the same filters.
 
 - `diff --path`, `view --path` and the MCP `diff_session` `path` argument keep
   only the changes at or under a JSON Pointer, with `*` for any one segment.
-
+- `diffkitsune sessions --changed POINTER --step STEP --name TEXT` finds the
+  sessions where something changed, with the first matching change on each
+  row. The MCP `list_sessions` tool takes the same filters.
+- `capture(..., source_file=func)` accepts a function, method, class, module or
+  callable object and records the file that defines it, so a loop that
+  captures after each stage credits the right file.
+- Three more examples: `examples/etl`, `examples/signup` and `examples/batch`.
 - `diffkitsune --version`.
 - Performance budgets for 1,000 events of about 10 KB: capture under 10 ms per
   event, `diff` and `view` under 2 seconds.
@@ -30,6 +26,9 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Changed
 
+- Changed arrays are split by content when that needs fewer changes: a set or
+  list that gains one item shows as one addition instead of every later index
+  shifting. Fixed-shape arrays keep the index-by-index view.
 - `diffkitsune up` on a file that is not a SQLite database exits with a
   one-line error instead of a traceback.
 - The README is now a full user guide, and the contract describes 1.0 instead

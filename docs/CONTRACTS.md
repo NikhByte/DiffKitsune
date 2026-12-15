@@ -115,6 +115,7 @@ These contracts define DiffKitsune 1.0. Every rule here is covered by the test s
 - `Trace.capture(step, payload, source_file=None)` allocates the next sequence number before sending one snapshot.
 - The payload root must be a JSON object after the conversion described below.
 - If `source_file` is omitted, the SDK records the direct caller's Python filename.
+- `source_file` may also be a function, method, class, module, `functools.partial` or callable object; the SDK then records the file that defines it (for a callable object, the file that defines its class). If no file can be found, as for a built-in, the caller's filename is recorded instead.
 - The SDK communicates only with the configured local DiffKitsune server.
 - Capture uses a short configurable timeout.
 - A DiffKitsune failure must never crash or freeze the developer's application.
