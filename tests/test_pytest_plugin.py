@@ -1,0 +1,87 @@
+from pathlib import Path
+
+import pytest
+from test_server import LiveServer
+
+from diffkitsune import storage
+
+pytest_plugins = ["pytester"]
+
+FAILING_TEST = """
+def test_checkout(diffkitsune_trace):
+    diffkitsune_trace.capture("cart", {"total": 100})
+    diffkitsune_trace.capture("discounted", {"total": 50})
+    assert False, "total is wrong"
+"""
+
+
+@pytest.fixture
+def server(tmp_path: Path):
+    db = tmp_path / "d.db"
+    with LiveServer(db) as live:
+        live.db = db
+        yield live
+
+
+def _session_line(output: str) -> str:
+    [line] = [line for line in output.splitlines() if line.strip().startswith("diffkitsune diff sess_")]
+    return line.split()[-1]
+
+
+def test_failing_test_prints_the_diff_command(pytester: pytest.Pytester, server) -> None:
+    pytester.makepyfile(FAILING_TEST)
+    result = pytester.runpytest_inprocess(f"--diffkitsune-url=http://127.0.0.1:{server.port}")
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["*diffkitsune*", "2 snapshots recorded. See what changed:"])
+    session_id = _session_line(result.stdout.str())
+    events = storage.read_session_events(server.db, session_id)
+    assert [e["step"] for e in events] == ["cart", "discounted"]
+    names = {e["session_name"] for e in events}
+    assert names == {"test_failing_test_prints_the_diff_command.py::test_checkout"}
+
+
+def test_ini_option_sets_the_url(pytester: pytest.Pytester, server) -> None:
+    pytester.makeini(f"[pytest]\ndiffkitsune_url = http://127.0.0.1:{server.port}\n")
+    pytester.makepyfile(FAILING_TEST)
+    result = pytester.runpytest_subprocess()
+    result.assert_outcomes(failed=1)
+    assert storage.read_session_events(server.db, _session_line(result.stdout.str()))
+
+
+def test_passing_test_prints_nothing(pytester: pytest.Pytester, server) -> None:
+    pytester.makepyfile(
+        """
+        def test_ok(diffkitsune_trace):
+            diffkitsune_trace.capture("only", {"a": 1})
+        """
+    )
+    result = pytester.runpytest_subprocess(f"--diffkitsune-url=http://127.0.0.1:{server.port}", "-rA")
+    result.assert_outcomes(passed=1)
+    assert "diffkitsune diff" not in result.stdout.str()
+
+
+def test_no_command_when_nothing_was_recorded(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile(FAILING_TEST)
+    result = pytester.runpytest_subprocess("--diffkitsune-url=http://127.0.0.1:9")
+    result.assert_outcomes(failed=1)
+    assert "diffkitsune diff" not in result.stdout.str()
+    result.stdout.fnmatch_lines(["*no server at http://127.0.0.1:9*"])
+
+
+def test_tests_without_the_fixture_are_untouched(pytester: pytest.Pytester) -> None:
+    pytester.makepyfile("def test_fails():\n    assert 1 == 2\n")
+    result = pytester.runpytest_subprocess()
+    result.assert_outcomes(failed=1)
+    assert "diffkitsune diff" not in result.stdout.str()
+
+
+def test_one_snapshot_is_singular(pytester: pytest.Pytester, server) -> None:
+    pytester.makepyfile(
+        """
+        def test_one(diffkitsune_trace):
+            diffkitsune_trace.capture("only", {"a": 1})
+            assert False
+        """
+    )
+    result = pytester.runpytest_subprocess(f"--diffkitsune-url=http://127.0.0.1:{server.port}")
+    result.stdout.fnmatch_lines(["1 snapshot recorded. See what changed:"])

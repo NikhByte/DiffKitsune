@@ -33,6 +33,9 @@ Changelog = "https://github.com/NikhByte/DiffKitsune/blob/main/CHANGELOG.md"
 [project.scripts]
 diffkitsune = "diffkitsune.cli:main"
 
+[project.entry-points.pytest11]
+diffkitsune = "diffkitsune.pytest_plugin"
+
 [project.optional-dependencies]
 dev = [
   "pytest>=8,<10",
@@ -48,7 +51,9 @@ diffkitsune = ["migrations/*.sql"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+# The installed pytest plugin would import the package before coverage starts;
+# its own tests run it in a separate pytest process instead.
+addopts = "-q -p no:diffkitsune"
 
 [tool.ruff]
 line-length = 110

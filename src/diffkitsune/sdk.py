@@ -142,6 +142,7 @@ class Trace:
         self._next_seq = 0
         self._lock = threading.Lock()
         self._warned = False
+        self._recorded = 0  # captures the server stored or already had
         # An empty ProxyHandler makes sure local captures never go through a proxy.
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -176,6 +177,15 @@ class Trace:
                 return self._local_rejection("invalid_payload", "payload is not JSON-serializable")
             if not isinstance(converted, dict):
                 return self._local_rejection("invalid_payload", "payload must be a JSON object")
+            return self._capture_json(step, converted, source_file)
+        except Exception:
+            # Last line of defence: DiffKitsune must never break the host program.
+            return {"status": UNAVAILABLE, "session_id": self.session_id, "seq": None,
+                    "error": "client_error"}
+
+    def _capture_json(self, step: str, converted: dict, source_file: str) -> dict[str, Any]:
+        """Send a payload that is already a converted JSON object."""
+        try:
             try:
                 payload_json = json.dumps(converted, allow_nan=False)
             except (TypeError, ValueError, RecursionError):
@@ -196,6 +206,61 @@ class Trace:
             return self._send(body, seq)
         except Exception:
             # Last line of defence: DiffKitsune must never break the host program.
+            return {"status": UNAVAILABLE, "session_id": self.session_id, "seq": None,
+                    "error": "client_error"}
+
+    def step(self, name: Any = None) -> Any:
+        """Decorator that captures a function's return value after each call.
+
+        @trace.step("priced")      # step named "priced"
+        @trace.step                # step named after the function
+        def price(order): ...
+
+        A return value that converts to a JSON object is the payload; any
+        other value is captured as {"return": value}. The file that defines
+        the function is recorded as source_file. The function's result and
+        exceptions pass through unchanged; when it raises, nothing is captured.
+        Coroutine functions are supported.
+        """
+        if callable(name) and not isinstance(name, str):
+            return self.step(None)(name)
+        if name is not None and not isinstance(name, str):
+            raise TypeError("step name must be a string")
+
+        def decorate(func: Any) -> Any:
+            step_name = name or getattr(func, "__name__", None) or "step"
+            source_file = _object_source_file(func) or _caller_source_file(1)
+
+            if inspect.iscoroutinefunction(func):
+                @functools.wraps(func)
+                async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
+                    result = await func(*args, **kwargs)
+                    self._capture_return(step_name, result, source_file)
+                    return result
+
+                return async_wrapper
+
+            @functools.wraps(func)
+            def wrapper(*args: Any, **kwargs: Any) -> Any:
+                result = func(*args, **kwargs)
+                self._capture_return(step_name, result, source_file)
+                return result
+
+            return wrapper
+
+        return decorate
+
+    def _capture_return(self, step: str, value: Any, source_file: str) -> dict[str, Any]:
+        """Capture a return value, wrapping anything but a JSON object as {"return": value}."""
+        try:
+            try:
+                converted = _to_json(value)
+            except (_Unsupported, RecursionError):
+                return self._local_rejection("invalid_payload", "return value is not JSON-serializable")
+            if not isinstance(converted, dict):
+                converted = {"return": converted}
+            return self._capture_json(step, converted, source_file)
+        except Exception:
             return {"status": UNAVAILABLE, "session_id": self.session_id, "seq": None,
                     "error": "client_error"}
 
@@ -259,4 +324,6 @@ class Trace:
         if status not in (STORED, DUPLICATE):
             return {"status": UNAVAILABLE, "session_id": self.session_id, "seq": seq,
                     "error": "unexpected_response"}
+        with self._lock:
+            self._recorded += 1
         return {"status": status, "session_id": self.session_id, "seq": seq}
