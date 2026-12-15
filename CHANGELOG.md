@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to DiffKitsune are listed here. Versions follow
+[Semantic Versioning](https://semver.org/).
+
+## 0.2.0 - 2026-12-15
+
+### Added
+
+- `capture()` prints one line to standard error the first time a `Trace`
+  cannot reach the server. Set `DIFFKITSUNE_QUIET=1` to turn it off.
+- `capture()` accepts dataclasses, named tuples, objects with `model_dump()`
+  (such as Pydantic models), dates and times, UUIDs, Decimals, paths, enums,
+  tuples and sets, and converts them to JSON without modifying the original.
+- `diffkitsune diff --verbose` lists every difference with full values.
+- `scripts/acceptance.sh` runs the contract's acceptance scenario in a
+  temporary folder.
+- Tests run on Python 3.12, 3.13 and 3.14 in GitHub Actions.
+
+### Changed
+
+- The default `diff` view prints a summary line, the first mutation, and each
+  changed step with only the fields and array items that changed. Colour is
+  used in a terminal unless `NO_COLOR` is set.
+- Within the first changed transition, a changed value is reported as the
+  first mutation before a removed or added field.
+
+## 0.1.0 - 2026-12-15
+
+First release: the Python `Trace` SDK, the localhost ingestion server, secret
+scrubbing, SQLite storage, adjacent-step diffs, the `up`, `sessions`, `diff`
+and `mcp` commands, two read-only MCP tools, and the three-file checkout
+example.
