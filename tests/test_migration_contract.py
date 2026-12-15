@@ -3,7 +3,7 @@ from pathlib import Path
 
 
 MIGRATION_PATH = (
-    Path(__file__).parents[1] / "migrations" / "001_create_events.sql"
+    Path(__file__).parents[1] / "src" / "diffkitsune" / "migrations" / "001_create_events.sql"
 )
 
 
@@ -80,3 +80,9 @@ def test_migration_enables_wal_and_enforces_sequence_uniqueness(
         pass
     else:
         raise AssertionError("duplicate (session_id, seq) must be rejected")
+
+
+def test_packaged_migration_is_the_contract_file() -> None:
+    from diffkitsune.storage import migration_sql
+
+    assert migration_sql() == MIGRATION_PATH.read_text(encoding="utf-8")

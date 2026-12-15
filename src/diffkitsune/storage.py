@@ -10,6 +10,7 @@ import os
 import sqlite3
 from collections.abc import Mapping
 from contextlib import closing
+from importlib import resources
 from pathlib import Path
 from typing import Any
 
@@ -20,9 +21,7 @@ DEFAULT_DB_PATH = "~/.diffkitsune/diffkitsune.db"
 BUSY_TIMEOUT_MS = 5000
 DEFAULT_SESSION_LIMIT = 20
 MAX_SESSION_LIMIT = 100
-MIGRATION_PATH = (
-    Path(__file__).resolve().parents[2] / "migrations" / "001_create_events.sql"
-)
+MIGRATION = "001_create_events.sql"
 
 STORED = "stored"
 DUPLICATE = "duplicate"
@@ -66,10 +65,19 @@ def connect(path: str | Path, read_only: bool = False) -> sqlite3.Connection:
     return connection
 
 
+def migration_sql() -> str:
+    """Return the schema SQL shipped inside the package."""
+    return (
+        resources.files("diffkitsune")
+        .joinpath("migrations", MIGRATION)
+        .read_text(encoding="utf-8")
+    )
+
+
 def init_db(path: str | Path) -> None:
     """Apply the migration. Safe to run more than once."""
     with closing(connect(path)) as connection:
-        connection.executescript(MIGRATION_PATH.read_text(encoding="utf-8"))
+        connection.executescript(migration_sql())
 
 
 def canonical_json(value: Any) -> str:

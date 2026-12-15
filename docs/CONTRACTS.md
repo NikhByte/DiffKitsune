@@ -181,7 +181,7 @@ Stored value:
 - Events are read in ascending `seq` order.
 - DiffKitsune does not silently repair, reorder, or invent missing events.
 - Database migrations must be explicit and testable.
-- The Day Zero schema is defined in `migrations/001_create_events.sql` and contains only the `events` table.
+- The Day Zero schema is defined in `src/diffkitsune/migrations/001_create_events.sql`, shipped inside the package, and contains only the `events` table.
 - Each storage operation owns its SQLite connection; request threads never share one unsafe default connection.
 - Automatic retention and deletion are unsupported in the MVP.
 
