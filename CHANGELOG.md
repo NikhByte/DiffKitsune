@@ -3,6 +3,18 @@
 All notable changes to DiffKitsune are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 0.3.0 - 2026-12-15
+
+### Added
+
+- Values shaped like a JSON Web Token, AWS access key ID, PEM private key, or
+  GitHub, Slack, Stripe or Google API token are redacted under any key. The
+  whole string is replaced.
+- `DIFFKITSUNE_REDACT_KEYS` adds key names to redact, read when the server
+  starts.
+- Acceptance check 14: secret-shaped values never reach the database, WAL,
+  server log, CLI or MCP output.
+
 ## 0.2.0 - 2026-12-15
 
 ### Added
