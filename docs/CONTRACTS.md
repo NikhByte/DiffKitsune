@@ -116,6 +116,7 @@ These contracts define DiffKitsune 1.0. Every rule here is covered by the test s
 - The payload root must be a JSON object after the conversion described below.
 - If `source_file` is omitted, the SDK records the direct caller's Python filename.
 - `source_file` may also be a function, method, class, module, `functools.partial` or callable object; the SDK then records the file that defines it (for a callable object, the file that defines its class). If no file can be found, as for a built-in, the caller's filename is recorded instead.
+- `Trace.step(name=None)` is a decorator. After each call of the decorated function it captures the return value as one snapshot, with `name` as the step (the function's `__name__` when omitted; `@trace.step` without parentheses is the same) and the file that defines the function as `source_file`. A return value that converts to a JSON object is the payload; any other convertible value is captured as `{"return": value}`; a value that cannot be converted is not captured and uses no sequence number. The return value and any exception pass through unchanged, and nothing is captured when the function raises. Coroutine functions are awaited before the capture.
 - The SDK communicates only with the configured local DiffKitsune server.
 - Capture uses a short configurable timeout.
 - A DiffKitsune failure must never crash or freeze the developer's application.

@@ -7,6 +7,9 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- `@trace.step("name")` captures a function's return value after each call,
+  credited to the file that defines the function. Works on `async def`
+  functions too.
 - `diffkitsune compare GOOD BAD` pairs the steps of two runs by name and
   occurrence and names the first step where their payloads differ. The MCP
   server gains a third read-only tool, `compare_sessions`.

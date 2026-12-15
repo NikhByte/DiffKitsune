@@ -82,6 +82,24 @@ for layer in middleware.LAYERS:
     trace.capture(layer.__name__, request, source_file=layer)  # middleware.py
 ```
 
+To capture what a function returns, decorate it. Each call then records one
+snapshot, named after the step you give (or the function), credited to the file
+that defines the function:
+
+```python
+@trace.step("priced")
+def apply_discount(order: dict) -> dict:
+    ...
+
+@trace.step            # step name "load_order"
+def load_order(order_id: str) -> Order:
+    ...
+```
+
+A return value that is not a JSON object is recorded as `{"return": value}`.
+The function's result and exceptions are never changed, nothing is captured
+when it raises, and `async def` functions work too.
+
 `capture()` never raises into your program. It returns a result whose `status`
 is `stored`, `duplicate`, `conflict`, `rejected` or `unavailable`. If the
 server is not running, it returns `unavailable` within 0.25 seconds and prints
