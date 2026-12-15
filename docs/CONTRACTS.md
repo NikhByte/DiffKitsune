@@ -318,6 +318,7 @@ The MVP CLI contains these process and query commands:
 | `diffkitsune up` | Start the local ingestion server |
 | `diffkitsune sessions` | List recent sessions |
 | `diffkitsune diff SESSION_ID [--verbose]` | Show deterministic adjacent-step differences |
+| `diffkitsune view SESSION_ID [--out PATH] [--force]` | Write a read-only HTML page of the diff |
 | `diffkitsune mcp` | Start the separate read-only MCP stdio process |
 
 - CLI query output comes from the same stored data and diff implementation used by MCP.
@@ -327,9 +328,24 @@ The MVP CLI contains these process and query commands:
 - Human-readable output is the default: a one-line summary, the first mutation, then each changed step with only the fields (and array items) that changed.
 - `diffkitsune diff SESSION_ID --verbose` lists every difference with complete before and after values.
 - Output is coloured only when written to a terminal, and never when `NO_COLOR` is set.
-- Extra export formats, interactive interfaces, color themes, search commands, and live tailing are unsupported in the MVP.
+- Export formats other than the `view` HTML page, interactive interfaces, color themes, search commands, and live tailing are unsupported.
 - Starting `diffkitsune mcp` must not start the HTTP server.
 - Server log messages must never be written into the MCP stdio protocol stream.
+
+## HTML View Contract
+
+`diffkitsune view SESSION_ID` writes one self-contained HTML page of a session's diff and prints the page's path.
+
+- The page shows the same result as `diffkitsune diff`: a summary line, the first mutation, and each changed step with only the fields and array items that changed. Under each changed step, the full payload stored for that step is folded away and opens on click.
+- The page comes from the same stored data and diff implementation as the CLI and MCP, and names the same first mutation.
+- The default path is `diffkitsune-SESSION_ID.html` in the current directory; `--out PATH` chooses another. An existing file is never overwritten unless `--force` is given; otherwise the command exits with code 1 and writes nothing.
+- `--max` limits the listed differences exactly as it does for `diff`.
+- The database is opened read-only and is never created. An unknown session, or a missing database, returns `not_found` with exit code 1 and writes no file.
+- A session with fewer than two events, or with no changes, still gets a page that says so.
+- Every stored value, key, step name and file name is escaped and shown as text.
+- The page contains no scripts and loads nothing from the network or disk: styles are inline, and a Content Security Policy of `default-src 'none'; style-src 'unsafe-inline'` is set.
+- Stored payloads are already scrubbed, so the page never shows a value the database does not hold.
+- The page is a static file, not a web UI: DiffKitsune serves no pages.
 
 ## MCP Contract
 

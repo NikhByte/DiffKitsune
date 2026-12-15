@@ -1,4 +1,4 @@
-"""Command-line interface: diffkitsune up | sessions | diff SESSION_ID | mcp."""
+"""Command-line interface: diffkitsune up | sessions | diff SESSION_ID | view SESSION_ID | mcp."""
 
 import argparse
 import json
@@ -83,6 +83,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--verbose",
         action="store_true",
         help="list every difference with complete before and after values",
+    )
+    view = commands.add_parser("view", help="write a read-only HTML page of a session's diff")
+    view.add_argument("session_id")
+    view.add_argument("--out", help="page path (default: diffkitsune-SESSION_ID.html)")
+    view.add_argument("--force", action="store_true", help="overwrite an existing file")
+    view.add_argument(
+        "--max",
+        type=_bounded(1, 100_000),
+        default=DEFAULT_MAX_DIFFERENCES,
+        dest="max_differences",
+        help="most differences to list (default: 1000)",
     )
     commands.add_parser(
         "mcp", help="serve the two read-only MCP tools over stdio (no HTTP server)"
@@ -300,6 +311,33 @@ def _print_diff_verbose(result: dict[str, Any], session_name: str | None, out: T
         )
 
 
+def _write_view(args: argparse.Namespace, db_path, out: TextIO) -> int:
+    from pathlib import Path
+
+    from diffkitsune.view import render
+
+    events = (storage.read_session_events(db_path, args.session_id, read_only=True)
+              if db_path.exists() else [])
+    result = diff_session(args.session_id, events, args.max_differences)
+    if result["status"] == "not_found":
+        print(f"not_found: no session with id {args.session_id}", file=out)
+        return EXIT_NOT_FOUND
+    target = Path(args.out or f"diffkitsune-{args.session_id}.html")
+    page = render(result, events)
+    try:
+        mode = "w" if args.force else "x"
+        with open(target, mode, encoding="utf-8") as handle:
+            handle.write(page)
+    except FileExistsError:
+        print(f"error: {target} exists; use --force to overwrite it", file=out)
+        return EXIT_ERROR
+    except OSError as error:
+        print(f"error: could not write {target}: {error.strerror}", file=sys.stderr)
+        return EXIT_ERROR
+    print(target, file=out)
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
     out = sys.stdout if out is None else out
     args = build_parser().parse_args(argv)
@@ -322,6 +360,9 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
             rows = storage.list_sessions(db_path, args.limit) if db_path.exists() else []
             _print_sessions(rows, out)
             return EXIT_OK
+
+        if args.command == "view":
+            return _write_view(args, db_path, out)
 
         events = storage.read_session_events(db_path, args.session_id) if db_path.exists() else []
         result = diff_session(args.session_id, events, args.max_differences)
