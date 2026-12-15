@@ -117,6 +117,25 @@ python examples/checkout/gateway.py
 The database path is `--db`, then `$DIFFKITSUNE_DB`, then
 `~/.diffkitsune/diffkitsune.db`.
 
+## Redaction
+
+The server scrubs every payload before it is stored. A value is replaced with
+`[REDACTED]` when its key is `authorization`, `api_key`, `apikey`, `token`,
+`access_token`, `refresh_token`, `password`, `secret` or `client_secret` (any
+case), or when the value is a string that starts with `Bearer ` or contains
+the shape of a well-known secret: a JSON Web Token, an AWS access key ID, a
+PEM private key, a GitHub, Slack, Stripe or Google API token. The whole string
+is replaced, so a URL that carries a token is hidden too.
+
+Add your own key names when starting the server:
+
+```bash
+DIFFKITSUNE_REDACT_KEYS=ssn,session_cookie diffkitsune up
+```
+
+Redaction is a safety net, not a guarantee: it does not find every possible
+secret or personal detail.
+
 ## MCP Tools
 
 `diffkitsune mcp` serves two read-only tools over stdio, `list_sessions` and

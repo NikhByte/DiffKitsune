@@ -194,6 +194,46 @@ check "12. MCP tools leave the DB and WAL bytes unchanged; only two read tools e
 ELAPSED=$((T1 - T0))
 check "13. Install to finding the mutation took ${ELAPSED}s (limit 300s)" "$([ "$ELAPSED" -lt 300 ] && echo 1)"
 
+# 14 secret-shaped values never reach any output
+start_server
+SECRETS=$("$PY" - <<EOF
+import base64, json
+from diffkitsune import Trace
+b = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
+jwt = b({"alg": "HS256"}) + "." + b({"sub": "acceptance"}) + ".c2lnbmF0dXJlLXNpZ25hdHVyZQ"
+aws = "AK" + "IA" + "ACCEPTANCE234567"
+t = Trace("secrets", url="http://127.0.0.1:$PORT")
+t.capture("start", {"note": "plain", "n": 1})
+t.capture("login", {"note": "session " + jwt, "n": 2, "keys": [aws]})
+print(t.session_id, jwt, aws)
+EOF
+)
+read -r SSESSION JWT AWS <<< "$SECRETS"
+stop_server
+CLIOUT=$(NO_COLOR=1 "$DK" diff --verbose "$SSESSION" 2>&1)
+MCPOUT=$("$PY" - <<EOF
+import anyio
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+async def main():
+    params = StdioServerParameters(command="$DK", args=["--db", "$DB", "mcp"])
+    async with stdio_client(params) as (r, w):
+        async with ClientSession(r, w) as c:
+            await c.initialize()
+            print((await c.call_tool("diff_session", {"session_id": "$SSESSION"})).content[0].text)
+anyio.run(main)
+EOF
+)
+HITS=0
+for secret in "$JWT" "$AWS"; do
+  for source in "$DB" "$DB-wal" "$WORK/server.log"; do
+    [ -f "$source" ] && grep -aqF "$secret" "$source" && HITS=$((HITS+1))
+  done
+  echo "$CLIOUT$MCPOUT" | grep -qF "$secret" && HITS=$((HITS+1))
+done
+check "14. A JWT and an AWS key never reach the database, WAL, log, CLI or MCP output" \
+  "$([ -n "$JWT" ] && [ "$HITS" = 0 ] && echo "$CLIOUT" | grep -q 'REDACTED' && echo 1)" "hits=$HITS"
+
 echo
 echo "== Result: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
