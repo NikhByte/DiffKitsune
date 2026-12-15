@@ -119,8 +119,8 @@ non-default database).
 ## Current Status
 
 Done: secret scrubbing, SQLite storage, the diff engine, the HTTP ingestion
-server, the Python SDK, the `up`, `sessions`, `diff` and `mcp` commands, and
-the three-file example. Not done yet: the full manual acceptance run.
+server, the Python SDK, the `up`, `sessions`, `diff` and `mcp` commands, the
+three-file example, and the full manual acceptance run (13 of 13 checks).
 
 ## Rule for AI-Assisted Development
 
