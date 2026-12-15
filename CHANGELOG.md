@@ -7,6 +7,9 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- `diff --path`, `view --path` and the MCP `diff_session` `path` argument keep
+  only the changes at or under a JSON Pointer, with `*` for any one segment.
+
 - `diffkitsune --version`.
 - Performance budgets for 1,000 events of about 10 KB: capture under 10 ms per
   event, `diff` and `view` under 2 seconds.
