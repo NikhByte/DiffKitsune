@@ -38,7 +38,8 @@ All notable changes to DiffKitsune are listed here. Versions follow
   `examples/shipping` (the step decorator and the pytest plugin).
 - `diffkitsune --version`.
 - Performance budgets for 1,000 events of about 10 KB: capture under 10 ms per
-  event, `diff` and `view` under 2 seconds.
+  event; `diff`, `view`, `compare`, `view --against`, `export` and `import`
+  under 2 seconds each.
 - Tests for Unicode and JSON Pointer characters end to end, eight concurrent
   writers, and corrupt databases.
 - Acceptance check 16: a built wheel installs in a clean virtual environment

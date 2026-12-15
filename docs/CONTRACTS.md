@@ -500,6 +500,8 @@ Measured on localhost with 1,000 events of about 10 KB each in one session:
 | `Trace.capture` round trip, mean per event | Under 10 ms |
 | `diffkitsune diff SESSION_ID` | Under 2 seconds |
 | `diffkitsune view SESSION_ID` | Under 2 seconds |
+| `diffkitsune compare` and `view --against` on two such sessions | Under 2 seconds each |
+| `diffkitsune export` and `import` of one such session | Under 2 seconds each |
 
 - Eight threads capturing at once, into one shared `Trace` and their own, lose no events and never reuse a sequence number.
 
