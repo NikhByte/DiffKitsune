@@ -243,6 +243,30 @@ check "15. The HTML view names billing as the first mutation and contains no sec
      && ! grep -qF 'fake-example-secret' "$PAGE" && ! grep -qiF '<script' "$PAGE" \
      && ! grep -qF "$JWT" "$PAGE" && echo 1)" "$FIRSTVIEW"
 
+# 16 a built wheel installs cleanly and finds the mutation
+T2=$(date +%s)
+"$PY" -m pip wheel -q --no-deps -w "$WORK/dist" "$REPO" 2>&1 | grep -v notice
+WHEEL=$(ls "$WORK"/dist/diffkitsune-*.whl 2>/dev/null | head -1)
+python3 -m venv "$WORK/wheelenv" && "$WORK/wheelenv/bin/pip" install -q "$WHEEL" 2>&1 | grep -v notice
+WDK="$WORK/wheelenv/bin/diffkitsune"; WPY="$WORK/wheelenv/bin/python"; WDB="$WORK/wheel.db"
+"$WDK" --db "$WDB" up --port $PORT > "$WORK/wheel-server.log" 2>&1 &
+SERVER_PID=$!
+for _ in $(seq 1 50); do curl -s -o /dev/null "http://127.0.0.1:$PORT/health" && break; sleep 0.1; done
+WSESSION=$(cd "$WORK" && "$WPY" - <<EOF
+import sys
+sys.path.insert(0, "$REPO/examples/checkout")
+import gateway
+from diffkitsune import Trace
+print(gateway.main(Trace("checkout", url="http://127.0.0.1:$PORT")))
+EOF
+)
+stop_server
+WOUT=$(NO_COLOR=1 "$WDK" --db "$WDB" diff "$WSESSION" 2>&1 | grep 'First mutation')
+WVER=$("$WDK" --version)
+ELAPSED16=$(( $(date +%s) - T2 ))
+check "16. A built wheel installs in a clean venv and finds the mutation (${ELAPSED16}s, $WVER)" \
+  "$([ -n "$WHEEL" ] && echo "$WOUT" | grep -q 'billing_failed' && [ "$ELAPSED16" -lt 300 ] && echo 1)" "$WHEEL $WOUT"
+
 echo
 echo "== Result: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
