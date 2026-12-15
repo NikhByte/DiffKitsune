@@ -339,6 +339,8 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 | `diffkitsune diff SESSION_ID [--verbose] [--path POINTER]` | Show deterministic adjacent-step differences |
 | `diffkitsune view SESSION_ID [--out PATH] [--force] [--path POINTER]` | Write a read-only HTML page of the diff |
 | `diffkitsune compare SESSION_A SESSION_B [--path POINTER] [--max N]` | Compare two runs step by step |
+| `diffkitsune export SESSION_ID [--out PATH] [--force]` | Write one session to a JSON file |
+| `diffkitsune import FILE [--as SESSION_ID]` | Load a session from an exported file |
 | `diffkitsune prune [SESSION_ID ...] [--older-than AGE] [--keep N] [--dry-run]` | Delete whole sessions |
 | `diffkitsune mcp` | Start the separate read-only MCP stdio process |
 
@@ -350,7 +352,7 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 - Human-readable output is the default: a one-line summary, the first mutation, then each changed step with only the fields (and array items) that changed.
 - `diffkitsune diff SESSION_ID --verbose` lists every difference with complete before and after values.
 - Output is coloured only when written to a terminal, and never when `NO_COLOR` is set.
-- Export formats other than the `view` HTML page, interactive interfaces, color themes, search commands, and live tailing are unsupported.
+- Export formats other than the `view` HTML page and the `export` JSON document, interactive interfaces, color themes, search commands, and live tailing are unsupported.
 - Starting `diffkitsune mcp` must not start the HTTP server.
 - Server log messages must never be written into the MCP stdio protocol stream.
 
@@ -365,6 +367,32 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 - The result status is `diverged`, `same` (every pair matches), or `not_found` with the `missing` session IDs. `not_found` exits with code 1.
 - At most `--max` differences are listed (default 1,000); `truncated` and `omitted` report the rest.
 - Both sessions are read with the database opened read-only.
+
+## Export and Import Contract
+
+`diffkitsune export SESSION_ID` writes one session as a JSON document so a run can be shared or moved to another machine; `diffkitsune import FILE` loads it.
+
+```json
+{
+  "format": "diffkitsune-session",
+  "format_version": 1,
+  "exported_by": "diffkitsune 0.4.0",
+  "session_id": "sess_…",
+  "session_name": "checkout",
+  "events": [
+    {"seq": 0, "step": "gateway_received", "session_name": "checkout", "source_file": "gateway.py",
+     "created_at_utc": "2026-12-15T10:00:00.000Z", "payload": {"user": {"role": "admin"}}}
+  ]
+}
+```
+
+- Export reads the database read-only. Events are in `seq` order and their payloads are the stored, already scrubbed values.
+- The file defaults to `diffkitsune-SESSION_ID.json` in the working directory; `--out -` writes to standard output. An existing file is not overwritten without `--force`. An unknown session is `not_found` with exit code 1.
+- Import reads a file, or standard input for `-`, as strict JSON (the same parser as the HTTP endpoint). `format` must be `diffkitsune-session` and `format_version` must be `1`.
+- Each event must have only the fields above. With the document's `session_id`, or the one given by `--as`, it must pass the Event Request Contract, including the 262,144-byte limit; `created_at_utc` must have the stored `YYYY-MM-DDTHH:MM:SS.mmmZ` form and is kept. A `seq` may appear once.
+- Imported payloads are scrubbed again with the built-in rules and `DIFFKITSUNE_REDACT_KEYS`.
+- Import is all or nothing, in one write transaction. Events already present with the same content count as duplicates. If an event with the same `session_id` and `seq` holds different content, nothing is imported, the clash is reported as `conflict`, and the exit code is 1; `--as` imports under another ID.
+- A malformed document imports nothing and exits with code 1, naming the first problem.
 
 ## Prune Contract
 

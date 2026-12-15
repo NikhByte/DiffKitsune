@@ -1,4 +1,4 @@
-"""Command-line interface: diffkitsune up | sessions | diff | view | compare | prune | mcp."""
+"""Command-line interface: up | sessions | diff | view | compare | export | import | prune | mcp."""
 
 import argparse
 import datetime
@@ -21,6 +21,7 @@ from diffkitsune.diff import (
     expand_arrays,
     validate_path_filter,
 )
+from diffkitsune.validation import ValidationError, parse_body
 
 EXIT_OK = 0
 EXIT_NOT_FOUND = 1
@@ -59,6 +60,12 @@ def _path_filter(text: str) -> str:
         return validate_path_filter(text)
     except ValueError as error:
         raise argparse.ArgumentTypeError(str(error)) from None
+
+
+def _session_id(text: str) -> str:
+    if not 1 <= len(text) <= 128:
+        raise argparse.ArgumentTypeError("must be 1 to 128 characters")
+    return text
 
 
 _DURATION_UNITS = {"m": "minutes", "h": "hours", "d": "days", "w": "weeks"}
@@ -148,6 +155,18 @@ def build_parser() -> argparse.ArgumentParser:
         dest="max_differences",
         help="most differences to list (default: 1000)",
     )
+    export = commands.add_parser("export", help="write one session to a JSON file")
+    export.add_argument("session_id")
+    export.add_argument(
+        "--out", help="file path, or - for standard output (default: diffkitsune-SESSION_ID.json)"
+    )
+    export.add_argument("--force", action="store_true", help="overwrite an existing file")
+
+    import_ = commands.add_parser("import", help="load a session from an exported JSON file")
+    import_.add_argument("file", help="exported file, or - for standard input")
+    import_.add_argument("--as", dest="as_id", metavar="SESSION_ID", type=_session_id,
+                         help="store it under this session ID instead of the one in the file")
+
     prune = commands.add_parser(
         "prune", help="delete whole sessions, by ID, by age or beyond the newest N"
     )
@@ -496,6 +515,69 @@ def _write_view(args: argparse.Namespace, db_path, out: TextIO) -> int:
     return EXIT_OK
 
 
+def _export(args: argparse.Namespace, db_path, out: TextIO) -> int:
+    from diffkitsune.transfer import export_session
+
+    events = (storage.read_session_events(db_path, args.session_id, read_only=True)
+              if db_path.exists() else [])
+    if not events:
+        print(f"not_found: no session with id {args.session_id}", file=out)
+        return EXIT_NOT_FOUND
+    text = json.dumps(export_session(events), ensure_ascii=False, indent=2) + "\n"
+    if args.out == "-":
+        out.write(text)
+        return EXIT_OK
+    target = args.out or f"diffkitsune-{args.session_id}.json"
+    try:
+        with open(target, "w" if args.force else "x", encoding="utf-8") as handle:
+            handle.write(text)
+    except FileExistsError:
+        print(f"error: {target} exists; use --force to overwrite it", file=out)
+        return EXIT_ERROR
+    except OSError as error:
+        print(f"error: could not write {target}: {error.strerror}", file=sys.stderr)
+        return EXIT_ERROR
+    print(f"{target}  ({_count(len(events), 'event')})", file=out)
+    return EXIT_OK
+
+
+def _import(args: argparse.Namespace, db_path, out: TextIO) -> int:
+    from diffkitsune.scrub import parse_extra_keys
+    from diffkitsune.transfer import TransferError, import_session
+
+    try:
+        if args.file == "-":
+            raw = sys.stdin.buffer.read()
+        else:
+            with open(args.file, "rb") as handle:
+                raw = handle.read()
+    except OSError as error:
+        print(f"error: could not read {args.file}: {error.strerror}", file=sys.stderr)
+        return EXIT_ERROR
+    try:
+        document = parse_body(raw)
+    except ValidationError as error:
+        print(f"error: {args.file}: {error.message}", file=out)
+        return EXIT_ERROR
+    try:
+        result = import_session(db_path, document, args.as_id,
+                                parse_extra_keys(os.environ.get("DIFFKITSUNE_REDACT_KEYS")))
+    except TransferError as error:
+        print(f"error: {args.file}: {error}; nothing imported", file=out)
+        return EXIT_ERROR
+    session_id = result["session_id"]
+    if result["status"] == "conflict":
+        print(f"conflict: session {session_id} already has a different event at seq {result['seq']}; "
+              "nothing imported. Use --as NEW_ID to import it under another ID.", file=out)
+        return EXIT_ERROR
+    if result["status"] == "already_present":
+        print(f"Session {session_id} is already here; nothing new to import.", file=out)
+        return EXIT_OK
+    print(f"Imported {_count(result['stored'], 'event')} into {session_id}. "
+          f"See it with: diffkitsune diff {session_id}", file=out)
+    return EXIT_OK
+
+
 def _prune(args: argparse.Namespace, db_path, out: TextIO) -> int:
     before = _utc_cutoff(args.older_than) if args.older_than else None
     if not db_path.exists():
@@ -568,6 +650,12 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
 
         if args.command == "prune":
             return _prune(args, db_path, out)
+
+        if args.command == "export":
+            return _export(args, db_path, out)
+
+        if args.command == "import":
+            return _import(args, db_path, out)
 
         events = storage.read_session_events(db_path, args.session_id) if db_path.exists() else []
         result = diff_session(args.session_id, events, args.max_differences, args.path)

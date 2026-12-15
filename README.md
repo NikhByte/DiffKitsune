@@ -237,6 +237,22 @@ starts the HTTP server, and keeps every response under 256 KiB. Register it in
 your MCP client with the command `diffkitsune mcp` (add `--db PATH` if you use a
 non-default database).
 
+## Sharing a Run
+
+`export` writes one session to a JSON file, with the payloads as stored, so
+secrets are already redacted. Someone else can `import` it and run `diff`,
+`view` or `compare` on their own machine:
+
+```console
+$ diffkitsune export sess_… --out failing-checkout.json
+$ diffkitsune import failing-checkout.json
+Imported 3 events into sess_…. See it with: diffkitsune diff sess_…
+```
+
+Importing the same file twice changes nothing. If that session ID already holds
+different events, nothing is imported; add `--as NEW_ID` to load it under
+another ID. Imported payloads are scrubbed again on the way in.
+
 ## Cleaning Up
 
 Sessions stay in the database until you delete them. `prune` deletes whole
