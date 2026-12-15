@@ -1,52 +1,25 @@
 # DiffKitsune
 
-DiffKitsune is a local Python snapshot debugger for following structured data across
-multiple files. It records ordered payload snapshots and reports the first step,
-field, and source file where the data changed.
+DiffKitsune is a local Python snapshot debugger for following structured data
+across multiple files. You capture a payload at each named step of your
+program; DiffKitsune stores the snapshots in order and tells you the first
+step, field and source file where the data changed.
 
-The MVP answers one question:
+It answers one question:
 
 > At which step did my data change, what changed, and which file produced that
 > step?
 
-## MVP Boundary
+The answer is available as terminal output, a static HTML page, and two
+read-only MCP tools, so an AI coding agent can read the same stored evidence
+you do instead of guessing from terminal logs.
 
-The first version contains:
+## Install
 
-- a synchronous Python `Trace` SDK;
-- a localhost ingestion API;
-- secret scrubbing before persistence;
-- durable SQLite storage with deterministic ordering;
-- adjacent-step JSON diffs;
-- a small CLI; and
-- two bounded, read-only MCP tools.
-
-The MVP deliberately excludes a web UI, internal AI analysis, remote telemetry,
-JavaScript support, fallback replay, alerts, authentication, Postgres, Redis,
-and production deployment.
-
-The exact behaviour and acceptance criteria are defined in
-[`docs/CONTRACTS.md`](docs/CONTRACTS.md). Test inputs and expected outcomes are
-stored in [`tests/fixtures/telemetry_cases.json`](tests/fixtures/telemetry_cases.json).
-
-## Development Setup
-
-This project uses Python 3.12 or newer.
+DiffKitsune needs Python 3.12 or newer on Linux.
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[dev]'
-python -m pytest
-```
-
-`scripts/acceptance.sh` runs the full acceptance scenario from the contract:
-it installs the package into a temporary virtual environment, starts a server
-on a free port with a temporary database, and prints one PASS or FAIL line per
-check. It never touches `~/.diffkitsune` or a server you already have running.
-
-```bash
-bash scripts/acceptance.sh
+python -m pip install git+https://github.com/NikhByte/DiffKitsune.git
 ```
 
 ## Quick Start
@@ -65,13 +38,48 @@ from diffkitsune import Trace
 trace = Trace("checkout")
 trace.capture("gateway_received", order)
 trace.capture("auth_checked", order)
+trace.capture("billing_done", order)
 ```
 
-`capture()` never raises into your program. It returns a result whose
-`status` is `stored`, `duplicate`, `conflict`, `rejected` or `unavailable`.
-If the server is not running, it returns `unavailable` within 0.25 seconds and
-prints one line to standard error the first time, so a forgotten
-`diffkitsune up` does not go unnoticed:
+Find the first change:
+
+```bash
+diffkitsune sessions
+diffkitsune diff SESSION_ID
+```
+
+```text
+checkout  sess_9aafd54a2adc4dd9a371d32bebc9196e
+3 events · 1 step changed · 3 changes · no gaps
+
+▶ First mutation  seq 1 → 2  billing_failed  examples/checkout/billing.py
+    ~ /user/role      "admin" → null  (type changed)
+
+1 → 2  billing_failed  examples/checkout/billing.py
+    ~ /user/role      "admin" → null  (type changed)
+    − /user/plan      "pro"
+    + /user/discount  0
+```
+
+A three-file example that produces exactly this lives in
+[`examples/checkout`](examples/checkout):
+
+```bash
+python examples/checkout/gateway.py
+```
+
+## Capturing
+
+`Trace(name)` starts one session with a random ID. Each `capture(step, payload)`
+takes the next sequence number and records the calling file, so snapshots are
+ordered by `seq`, never by arrival time. Pass `source_file=` to name the file
+yourself.
+
+`capture()` never raises into your program. It returns a result whose `status`
+is `stored`, `duplicate`, `conflict`, `rejected` or `unavailable`. If the
+server is not running, it returns `unavailable` within 0.25 seconds and prints
+one line to standard error the first time, so a forgotten `diffkitsune up` does
+not go unnoticed:
 
 ```text
 diffkitsune: no server at http://127.0.0.1:8420; nothing is being recorded for session sess_…. Start it with: diffkitsune up
@@ -84,7 +92,8 @@ tuples and objects with `model_dump()` (such as Pydantic models) become JSON
 objects; dates and times become ISO 8601 strings; UUIDs, Decimals and paths
 become strings; enums become their value; tuples and sets become arrays, with
 sets sorted. Your object is never modified. Any other type is rejected with
-`invalid_payload`, and the root must end up a JSON object.
+`invalid_payload`, and the root must end up a JSON object; a whole request is
+limited to 256 KiB.
 
 ```python
 @dataclass
@@ -95,18 +104,13 @@ class Order:
 trace.capture("order_placed", Order("ord_1001", datetime.now()))
 ```
 
-Find the first change:
+## Reading a Diff
 
-```bash
-diffkitsune sessions
-diffkitsune diff SESSION_ID
-```
-
-`diff` prints a summary line, the first mutation, and each step that changed
-with only the fields that changed (`~` changed, `+` added, `-` removed). Arrays
-show just the items that changed, such as `/board/4 " " → "X"`. Add `--verbose`
-for every difference with full before and after values. Colour is used in a
-terminal unless `NO_COLOR` is set.
+`diffkitsune diff SESSION_ID` prints a summary line, the first mutation, and
+each step that changed with only the fields that changed (`~` changed, `+`
+added, `−` removed). Arrays show just the items that changed, such as
+`/board/4 " " → "X"`. Add `--verbose` for every difference with full before
+and after values. Colour is used in a terminal unless `NO_COLOR` is set.
 
 To read or share a diff in a browser, write it as one HTML page:
 
@@ -117,16 +121,8 @@ diffkitsune view SESSION_ID --out diff.html --force
 
 The page is self-contained and static: no scripts, nothing loaded from the
 network, and every stored value shown as text. Under each changed step, the
-full stored payload opens on click.
-
-A three-file example lives in [`examples/checkout`](examples/checkout):
-
-```bash
-python examples/checkout/gateway.py
-```
-
-The database path is `--db`, then `$DIFFKITSUNE_DB`, then
-`~/.diffkitsune/diffkitsune.db`.
+full stored payload opens on click. An existing file is kept unless you pass
+`--force`.
 
 ## Redaction
 
@@ -155,14 +151,53 @@ starts the HTTP server, and keeps every response under 256 KiB. Register it in
 your MCP client with the command `diffkitsune mcp` (add `--db PATH` if you use a
 non-default database).
 
-## Current Status
+## Configuration
 
-Done: secret scrubbing, SQLite storage, the diff engine, the HTTP ingestion
-server, the Python SDK, the `up`, `sessions`, `diff` and `mcp` commands, the
-three-file example, and the full manual acceptance run (13 of 13 checks).
+| Setting | How to set it | Default |
+|---|---|---|
+| Database | `--db PATH`, then `DIFFKITSUNE_DB` | `~/.diffkitsune/diffkitsune.db` |
+| Server port | `diffkitsune up --port PORT` | `8420` (always on `127.0.0.1`) |
+| Server address for the SDK | `Trace(name, url=...)` | `http://127.0.0.1:8420` |
+| Capture timeout | `Trace(name, timeout=...)` | `0.25` seconds |
+| Extra keys to redact | `DIFFKITSUNE_REDACT_KEYS` | none |
+| Unreachable-server warning | `DIFFKITSUNE_QUIET=1` turns it off | on |
+
+`diffkitsune --version` prints the installed version.
+
+## What DiffKitsune Does Not Do
+
+DiffKitsune stays small on purpose. It has no served web UI, no AI analysis of
+its own, no remote telemetry or authentication, no JavaScript SDK, no
+background queues or replay, and no automatic retention. It runs on one
+machine, stores to SQLite, and compares adjacent snapshots of one session.
+
+The exact behaviour of every part is defined in
+[`docs/CONTRACTS.md`](docs/CONTRACTS.md), and the changes in each release are in
+[`CHANGELOG.md`](CHANGELOG.md).
+
+## Development
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[dev]'
+python -m pytest
+```
+
+`scripts/acceptance.sh` runs the full acceptance scenario from the contract:
+it installs the package into a temporary virtual environment, starts a server
+on a free port with a temporary database, and prints one PASS or FAIL line per
+check. It never touches `~/.diffkitsune` or a server you already have running.
+
+```bash
+bash scripts/acceptance.sh
+```
+
+GitHub Actions runs the tests on Python 3.12, 3.13 and 3.14, the acceptance
+script, and a package build check on every push to `main`.
 
 ## Rule for AI-Assisted Development
 
 AI may generate implementation code, but a human must verify contract changes,
 security behaviour, database contents, CLI/MCP agreement, and the complete
-three-file acceptance scenario before the MVP is considered working.
+acceptance scenario before a release is considered working.

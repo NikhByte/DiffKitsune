@@ -1,11 +1,13 @@
-# DiffKitsune MVP Contracts
+# DiffKitsune Contracts
+
+These contracts define DiffKitsune 1.0. Every rule here is covered by the test suite or by `scripts/acceptance.sh`.
 
 ## Product Boundary
 
 - Problem DiffKitsune solves: In multi-module Python programs and data pipelines, it can be difficult to identify where a structured payload first changed or became invalid. DiffKitsune records ordered snapshots at named execution steps and produces a deterministic diff showing the first changed field, step, and source file.
-- Intended MVP user: A Python developer debugging a local multi-file program, especially while working with an AI coding agent. The CLI and read-only MCP tools give both the developer and the agent concrete stored evidence instead of forcing the agent to guess from incomplete terminal logs.
-- Evidence that proves the MVP works: A three-file example records three ordered snapshots, survives a DiffKitsune restart, and contains one deliberately introduced mutation. Both `diffkitsune diff SESSION_ID` and the `diff_session` MCP tool must identify the same changed field, the step where it first changed, and the source file that produced it.
-- Explicitly unsupported in the MVP: Web UI, AI-based log analysis inside DiffKitsune, general log collection, distributed or multi-process ordering, remote telemetry, JavaScript SDK, stdin pipe mode, custom codecs, alerts, heartbeats, retention workers, fallback replay, authentication, Postgres, Redis, and production deployment.
+- Intended user: A Python developer debugging a local multi-file program, especially while working with an AI coding agent. The CLI and read-only MCP tools give both the developer and the agent concrete stored evidence instead of forcing the agent to guess from incomplete terminal logs.
+- Evidence that proves DiffKitsune works: A three-file example records three ordered snapshots, survives a DiffKitsune restart, and contains one deliberately introduced mutation. Both `diffkitsune diff SESSION_ID` and the `diff_session` MCP tool must identify the same changed field, the step where it first changed, and the source file that produced it.
+- Explicitly unsupported: a served web UI (the static `view` page is the only HTML output), AI-based log analysis inside DiffKitsune, general log collection, distributed or multi-process ordering, remote telemetry, JavaScript SDK, stdin pipe mode, custom codecs, alerts, heartbeats, retention workers, fallback replay, authentication, Postgres, Redis, and production deployment.
 
 
 
@@ -59,7 +61,7 @@
 - A duplicate and a conflict are different outcomes and must never be treated as the same.
 - The SDK must never crash the developer's application because DiffKitsune is unavailable.
 - The SDK returns an `unavailable` result for connection failures instead of raising an exception.
-- Failed, conflicting, and rejected events are not automatically retried in the MVP.
+- Failed, conflicting, and rejected events are not automatically retried.
 ## Diff Contract
 
 - Events are ordered only by `seq`, never by arrival time or database row order.
@@ -100,7 +102,7 @@
 
 ## Python SDK Contract
 
-- The MVP SDK is synchronous.
+- The SDK is synchronous.
 - `Trace(name)` creates one random session ID and starts its private sequence counter at `0`.
 - `Trace.capture(step, payload, source_file=None)` allocates the next sequence number before sending one snapshot.
 - The payload root must be a JSON object after the conversion described below.
@@ -146,7 +148,7 @@ The SDK accepts common Python values as payloads and converts them to JSON befor
 - Setting `DIFFKITSUNE_QUIET` to any non-empty value other than `0` turns the warning off.
 - Writing the warning never raises and adds no waiting; if standard error cannot be written, the warning is skipped.
 - The capture result is the same `unavailable` outcome whether or not the warning was written.
-- Background queues, async capture, batching, automatic retries, and offline replay are unsupported in the MVP.
+- Background queues, async capture, batching, automatic retries, and offline replay are unsupported.
 - Session IDs and sequence numbers are generated only by the SDK.
 - The SDK must be usable without changing the application's business logic.
 
@@ -222,7 +224,7 @@ Stored value:
 
 ## Persistence Contract
 
-- SQLite is the only MVP database.
+- SQLite is the only database.
 - The database runs in WAL mode.
 - Each stored event contains `session_id`, `session_name`, `seq`, `step`, `source_file`, scrubbed `payload`, and a server-generated UTC creation time.
 - `(session_id, seq)` is a unique database constraint.
@@ -239,7 +241,7 @@ Stored value:
 - Database migrations must be explicit and testable.
 - The Day Zero schema is defined in `src/diffkitsune/migrations/001_create_events.sql`, shipped inside the package, and contains only the `events` table.
 - Each storage operation owns its SQLite connection; request threads never share one unsafe default connection.
-- Automatic retention and deletion are unsupported in the MVP.
+- Automatic retention and deletion are unsupported.
 
 ## HTTP Ingestion Contract
 
@@ -311,7 +313,7 @@ A healthy response is:
 
 ## CLI Contract
 
-The MVP CLI contains these process and query commands:
+The CLI contains these process and query commands, plus `diffkitsune --version`:
 
 | Command | Purpose |
 |---|---|
@@ -349,7 +351,7 @@ The MVP CLI contains these process and query commands:
 
 ## MCP Contract
 
-The MVP exposes exactly two read-only tools:
+The MCP server exposes exactly two read-only tools:
 
 ### `list_sessions`
 
@@ -376,7 +378,7 @@ The MVP exposes exactly two read-only tools:
 - Sessions with fewer than two events return `insufficient_data`.
 - MCP and CLI results for the same session must agree.
 - MCP tool calls must never modify database files or WAL contents.
-- Natural-language summaries and automatic fixes are unsupported in the MVP.
+- Natural-language summaries and automatic fixes are unsupported.
 
 ## Configuration Contract
 
@@ -386,15 +388,15 @@ The MVP exposes exactly two read-only tools:
 | Port | `8420` | Valid TCP port |
 | Database path | `~/.diffkitsune/diffkitsune.db` | Local per-user path |
 | SDK timeout | `0.25` seconds | Must be positive |
-| Request limit | `262144` bytes | Fixed for MVP |
-| Required operating system | Linux | Other systems are not required for the MVP |
+| Request limit | `262144` bytes | Fixed |
+| Required operating system | Linux | Other systems are not tested |
 
 - The server does not listen on public network interfaces by default.
 - Database resolution order is `--db` first, then `DIFFKITSUNE_DB`, then `~/.diffkitsune/diffkitsune.db`.
 - CLI arguments override environment variables, which override defaults.
 - Invalid configuration stops startup with a clear error.
-- No configuration file format is required in the MVP.
-- Authentication and remote access are unsupported in the MVP.
+- There is no configuration file; settings come from arguments and environment variables.
+- Authentication and remote access are unsupported.
 
 ## Failure Behaviour Contract
 
@@ -405,7 +407,20 @@ The MVP exposes exactly two read-only tools:
 - If a session does not exist, read operations return `not_found`.
 - If sequence numbers have gaps, the timeline reports those gaps without failing.
 - DiffKitsune failures never alter the instrumented application's payload or control flow.
-- The MVP does not use fallback files, replay queues, Redis, or hidden recovery mechanisms.
+- DiffKitsune does not use fallback files, replay queues, Redis, or hidden recovery mechanisms.
+- A database file that is not a valid SQLite database makes `sessions`, `diff` and `view` exit with code 1 and the single line `error: could not read the database: DatabaseError`; `up` exits with code 1 and `error: could not open the database: DatabaseError` instead of starting. MCP tools return `unavailable`.
+
+## Performance Contract
+
+Measured on localhost with 1,000 events of about 10 KB each in one session:
+
+| Operation | Budget |
+|---|---|
+| `Trace.capture` round trip, mean per event | Under 10 ms |
+| `diffkitsune diff SESSION_ID` | Under 2 seconds |
+| `diffkitsune view SESSION_ID` | Under 2 seconds |
+
+- Eight threads capturing at once, into one shared `Trace` and their own, lose no events and never reuse a sequence number.
 
 ## Manual Acceptance Scenario
 
@@ -431,6 +446,11 @@ The test passes only when:
 - [ ] An oversized request is rejected and not stored.
 - [ ] MCP tools cannot modify the database.
 - [ ] A new user can go from installation to finding the mutation in under five minutes.
+- [ ] A JWT and an AWS key captured in a payload never reach the database, WAL, server log, CLI or MCP output.
+- [ ] `diffkitsune view` names the same first mutation as the CLI and the page holds no secret and no script.
+- [ ] A built wheel installs in a clean virtual environment and finds the mutation.
+
+`scripts/acceptance.sh` runs every check above and prints one PASS or FAIL line for each.
 
 ## Day Zero Exit Checklist
 

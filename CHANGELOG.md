@@ -3,6 +3,25 @@
 All notable changes to DiffKitsune are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- `diffkitsune --version`.
+- Performance budgets for 1,000 events of about 10 KB: capture under 10 ms per
+  event, `diff` and `view` under 2 seconds.
+- Tests for Unicode and JSON Pointer characters end to end, eight concurrent
+  writers, and corrupt databases.
+- Acceptance check 16: a built wheel installs in a clean virtual environment
+  and finds the mutation. CI also builds the package and runs `twine check`.
+
+### Changed
+
+- `diffkitsune up` on a file that is not a SQLite database exits with a
+  one-line error instead of a traceback.
+- The README is now a full user guide, and the contract describes 1.0 instead
+  of the MVP.
+
 ## 0.4.0 - 2026-12-15
 
 ### Added
