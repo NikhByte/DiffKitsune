@@ -40,6 +40,15 @@ python -m pip install -e '.[dev]'
 python -m pytest
 ```
 
+`scripts/acceptance.sh` runs the full acceptance scenario from the contract:
+it installs the package into a temporary virtual environment, starts a server
+on a free port with a temporary database, and prints one PASS or FAIL line per
+check. It never touches `~/.diffkitsune` or a server you already have running.
+
+```bash
+bash scripts/acceptance.sh
+```
+
 ## Quick Start
 
 Start the local server in one terminal:
