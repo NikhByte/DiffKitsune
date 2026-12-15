@@ -51,9 +51,7 @@ diffkitsune = ["migrations/*.sql"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# The installed pytest plugin would import the package before coverage starts;
-# its own tests run it in a separate pytest process instead.
-addopts = "-q -p no:diffkitsune"
+addopts = "-q"
 
 [tool.ruff]
 line-length = 110
