@@ -39,13 +39,11 @@ def list_sessions_tool(db_path: Path, limit: int = storage.DEFAULT_SESSION_LIMIT
     except sqlite3.Error:
         return _unavailable()
 
-    response = {"status": "ok", "sessions": sessions, "truncated": False}
-    omitted = 0
+    response: dict[str, Any] = {"status": "ok", "sessions": sessions, "truncated": False}
     while _size(response) > MAX_RESPONSE_BYTES and response["sessions"]:
+        # The cap covers the whole response, the omitted count included.
         response["sessions"].pop()
-        omitted += 1
-    if omitted:
-        response.update(truncated=True, omitted=omitted)
+        response.update(truncated=True, omitted=response.get("omitted", 0) + 1)
     return response
 
 
@@ -54,17 +52,21 @@ def _fit(result: dict[str, Any]) -> dict[str, Any]:
     if _size(result) <= MAX_RESPONSE_BYTES:
         return result
     differences = result["differences"]
+
+    def cut(keep: int) -> dict[str, Any]:
+        return {**result, "differences": differences[:keep], "truncated": True,
+                "omitted": result["omitted"] + len(differences) - keep}
+
+    # Largest prefix of differences that still fits, measured with the
+    # truncation fields it will carry.
     low, high = 0, len(differences)
-    # Largest prefix of differences that still fits.
     while low < high:
         middle = (low + high + 1) // 2
-        if _size({**result, "differences": differences[:middle]}) <= MAX_RESPONSE_BYTES:
+        if _size(cut(middle)) <= MAX_RESPONSE_BYTES:
             low = middle
         else:
             high = middle - 1
-    dropped = len(differences) - low
-    result = {**result, "differences": differences[:low], "truncated": True,
-              "omitted": result["omitted"] + dropped}
+    result = cut(low)
     if _size(result) > MAX_RESPONSE_BYTES:
         # Even the first mutation's own values are too large to return.
         result = {**result, "before": None, "after": None, "values_omitted": True}
