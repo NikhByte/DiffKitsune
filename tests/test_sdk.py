@@ -1,9 +1,16 @@
 import copy
+import dataclasses
+import datetime
+import decimal
+import enum
 import json
 import os
 import socket
 import threading
 import time
+import typing
+import uuid
+import pathlib
 from pathlib import Path
 
 import pytest
@@ -167,6 +174,179 @@ def test_payload_is_never_modified(server: LiveServer, db: Path) -> None:
     assert event["payload"]["credentials"]["password"] == "[REDACTED]"
 
 
+# Payload conversion
+
+
+@dataclasses.dataclass
+class Address:
+    city: str
+    tags: frozenset
+
+
+@dataclasses.dataclass
+class Order:
+    order_id: uuid.UUID
+    total: decimal.Decimal
+    placed: datetime.datetime
+    address: Address
+
+
+class Point(typing.NamedTuple):
+    x: int
+    y: int
+
+
+class Colour(enum.Enum):
+    RED = "red"
+    DARK = ("dark", 2)
+
+
+class Level(enum.IntEnum):
+    HIGH = 3
+
+
+class FakeModel:
+    """Duck-typed stand-in for a Pydantic v2 model."""
+
+    def __init__(self, **values) -> None:
+        self.values = values
+
+    def model_dump(self) -> dict:
+        return dict(self.values)
+
+
+def stored_payload(db: Path, trace: Trace) -> dict:
+    (event,) = storage.read_session_events(db, trace.session_id)
+    return event["payload"]
+
+
+def test_dataclass_payload_is_sent_as_its_fields(server: LiveServer, db: Path) -> None:
+    order = Order(
+        order_id=uuid.UUID("12345678-1234-5678-1234-567812345678"),
+        total=decimal.Decimal("19.90"),
+        placed=datetime.datetime(2026, 12, 15, 9, 30, tzinfo=datetime.timezone.utc),
+        address=Address(city="Pune", tags=frozenset({"b", "a"})),
+    )
+    trace = trace_for(server)
+
+    result = trace.capture("placed", order)
+
+    assert result["status"] == "stored"
+    assert stored_payload(db, trace) == {
+        "order_id": "12345678-1234-5678-1234-567812345678",
+        "total": "19.90",
+        "placed": "2026-12-15T09:30:00+00:00",
+        "address": {"city": "Pune", "tags": ["a", "b"]},
+    }
+
+
+def test_common_values_convert_at_any_depth(server: LiveServer, db: Path) -> None:
+    trace = trace_for(server)
+
+    trace.capture("mixed", {
+        "point": Point(1, 2),
+        "day": datetime.date(2026, 12, 15),
+        "at": datetime.time(9, 5),
+        "path": pathlib.PurePosixPath("/tmp/a.csv"),
+        "colour": Colour.RED,
+        "dark": Colour.DARK,
+        "level": Level.HIGH,
+        "pair": (1, "two"),
+        "ids": {3, 1, 2},
+        "model": FakeModel(name="ada", when=datetime.date(2026, 1, 2)),
+    })
+
+    assert stored_payload(db, trace) == {
+        "point": {"x": 1, "y": 2},
+        "day": "2026-12-15",
+        "at": "09:05:00",
+        "path": "/tmp/a.csv",
+        "colour": "red",
+        "dark": ["dark", 2],
+        "level": 3,
+        "pair": [1, "two"],
+        "ids": [1, 2, 3],
+        "model": {"name": "ada", "when": "2026-01-02"},
+    }
+
+
+def test_model_dump_object_as_root(server: LiveServer, db: Path) -> None:
+    trace = trace_for(server)
+
+    assert trace.capture("model", FakeModel(plan="pro"))["status"] == "stored"
+    assert stored_payload(db, trace) == {"plan": "pro"}
+
+
+def test_converted_values_are_still_scrubbed(server: LiveServer, db: Path) -> None:
+    trace = trace_for(server)
+
+    trace.capture("login", FakeModel(user="ada", password="hunter2"))
+
+    assert stored_payload(db, trace) == {"user": "ada", "password": "[REDACTED]"}
+
+
+def test_conversion_never_modifies_the_callers_object(server: LiveServer) -> None:
+    address = Address(city="Pune", tags=frozenset({"x"}))
+    payload = {"address": address, "items": [1, (2, 3)], "seen": {"b", "a"}}
+    original = copy.deepcopy(payload)
+
+    trace_for(server).capture("start", payload)
+
+    assert payload == original
+    assert payload["address"] is address
+
+
+def _cycle() -> dict:
+    loop: dict = {}
+    loop["self"] = loop
+    return loop
+
+
+class Boom:
+    def model_dump(self) -> dict:
+        raise RuntimeError("boom")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"when": object()},
+        {"mixed": {1, "a"}},
+        {"mixed": {None, 1}},
+        _cycle(),
+        {"model": Boom()},
+        {(1, 2): "tuple key"},
+        {Colour.RED: "enum key"},
+        Point(1, 2)._replace(x=float("inf")),
+    ],
+    ids=["object", "unsortable-set", "none-in-set", "cycle", "model-dump-raises",
+         "tuple-key", "enum-key", "infinite-float"],
+)
+def test_unconvertible_payload_is_rejected_without_using_a_seq(server: LiveServer, payload) -> None:
+    trace = trace_for(server)
+
+    result = trace.capture("bad", payload)
+
+    assert (result["status"], result["error"], result["seq"]) == ("rejected", "invalid_payload", None)
+    assert trace.capture("good", {})["seq"] == 0
+
+
+@pytest.mark.parametrize("payload", [(1, 2), {1, 2}, datetime.date(2026, 1, 1), Colour.RED])
+def test_payload_whose_converted_root_is_not_an_object_is_rejected(server: LiveServer, payload) -> None:
+    result = trace_for(server).capture("bad", payload)
+
+    assert (result["status"], result["message"]) == ("rejected", "payload must be a JSON object")
+
+
+def test_shared_value_that_is_not_a_cycle_is_accepted(server: LiveServer, db: Path) -> None:
+    shared = {"a": 1}
+    trace = trace_for(server)
+
+    trace.capture("shared", {"left": shared, "right": shared})
+
+    assert stored_payload(db, trace) == {"left": {"a": 1}, "right": {"a": 1}}
+
+
 # Outage behaviour
 
 
@@ -207,6 +387,123 @@ def test_proxy_settings_are_ignored(
     monkeypatch.delenv("NO_PROXY", raising=False)
 
     assert trace_for(server).capture("start", {})["status"] == "stored"
+
+
+# Unreachable-server warning
+
+
+def test_unreachable_server_warns_once_per_trace(capsys, monkeypatch) -> None:
+    monkeypatch.delenv("DIFFKITSUNE_QUIET", raising=False)
+    url = f"http://127.0.0.1:{free_port()}"
+    trace = Trace("checkout", url=url)
+
+    first = trace.capture("start", {"password": "hunter2"})
+    second = trace.capture("next", {"a": 1})
+
+    err = capsys.readouterr().err
+    assert err == (
+        f"diffkitsune: no server at {url}; nothing is being recorded for "
+        f"session {trace.session_id}. Start it with: diffkitsune up\n"
+    )
+    assert "hunter2" not in err
+    assert first["status"] == second["status"] == "unavailable"
+
+
+def test_each_trace_warns_on_its_own(capsys, monkeypatch) -> None:
+    monkeypatch.delenv("DIFFKITSUNE_QUIET", raising=False)
+    url = f"http://127.0.0.1:{free_port()}"
+
+    Trace("a", url=url).capture("start", {})
+    Trace("b", url=url).capture("start", {})
+
+    assert capsys.readouterr().err.count("diffkitsune: no server") == 2
+
+
+def test_timeout_warns(capsys, monkeypatch) -> None:
+    monkeypatch.delenv("DIFFKITSUNE_QUIET", raising=False)
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    try:
+        Trace("checkout", url=f"http://127.0.0.1:{listener.getsockname()[1]}", timeout=0.2).capture("s", {})
+    finally:
+        listener.close()
+
+    assert "diffkitsune: no server" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("value", ["1", "yes"])
+def test_quiet_env_var_silences_the_warning(capsys, monkeypatch, value: str) -> None:
+    monkeypatch.setenv("DIFFKITSUNE_QUIET", value)
+    result = Trace("checkout", url=f"http://127.0.0.1:{free_port()}").capture("start", {})
+
+    assert capsys.readouterr().err == ""
+    assert result["status"] == "unavailable"
+
+
+@pytest.mark.parametrize("value", ["", "0"])
+def test_quiet_off_values_still_warn(capsys, monkeypatch, value: str) -> None:
+    monkeypatch.setenv("DIFFKITSUNE_QUIET", value)
+    Trace("checkout", url=f"http://127.0.0.1:{free_port()}").capture("start", {})
+
+    assert "diffkitsune: no server" in capsys.readouterr().err
+
+
+def test_reachable_server_never_warns(server: LiveServer, capsys, monkeypatch) -> None:
+    monkeypatch.delenv("DIFFKITSUNE_QUIET", raising=False)
+    trace = trace_for(server)
+
+    trace.capture("start", {"a": 1})
+    trace.capture("start", {"a": 1}, source_file="x.py")  # seq 1, stored
+    trace.capture("bad", [1])  # rejected locally
+
+    assert capsys.readouterr().err == ""
+
+
+def test_server_503_does_not_warn(capsys, monkeypatch) -> None:
+    import http.server
+
+    class Busy(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            body = b'{"status": "unavailable", "error": "storage_unavailable"}'
+            self.send_response(503)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args) -> None:
+            pass
+
+    monkeypatch.delenv("DIFFKITSUNE_QUIET", raising=False)
+    httpd = http.server.HTTPServer(("127.0.0.1", 0), Busy)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        result = Trace("checkout", url=f"http://127.0.0.1:{httpd.server_port}").capture("s", {})
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+    assert result["status"] == "unavailable"
+    assert capsys.readouterr().err == ""
+
+
+def test_broken_stderr_does_not_raise(monkeypatch) -> None:
+    class Broken:
+        def write(self, text: str) -> int:
+            raise OSError("closed")
+
+        def flush(self) -> None:
+            raise OSError("closed")
+
+    monkeypatch.delenv("DIFFKITSUNE_QUIET", raising=False)
+    monkeypatch.setattr("sys.stderr", Broken())
+
+    result = Trace("checkout", url=f"http://127.0.0.1:{free_port()}").capture("start", {})
+
+    assert result["status"] == "unavailable"
 
 
 # Configuration

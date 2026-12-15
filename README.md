@@ -60,7 +60,31 @@ trace.capture("auth_checked", order)
 
 `capture()` never raises into your program. It returns a result whose
 `status` is `stored`, `duplicate`, `conflict`, `rejected` or `unavailable`.
-If the server is not running, it returns `unavailable` within 0.25 seconds.
+If the server is not running, it returns `unavailable` within 0.25 seconds and
+prints one line to standard error the first time, so a forgotten
+`diffkitsune up` does not go unnoticed:
+
+```text
+diffkitsune: no server at http://127.0.0.1:8420; nothing is being recorded for session sess_…. Start it with: diffkitsune up
+```
+
+Set `DIFFKITSUNE_QUIET=1` to turn that line off.
+
+The payload can be a `dict` or a common Python object. Dataclasses, named
+tuples and objects with `model_dump()` (such as Pydantic models) become JSON
+objects; dates and times become ISO 8601 strings; UUIDs, Decimals and paths
+become strings; enums become their value; tuples and sets become arrays, with
+sets sorted. Your object is never modified. Any other type is rejected with
+`invalid_payload`, and the root must end up a JSON object.
+
+```python
+@dataclass
+class Order:
+    order_id: str
+    placed: datetime
+
+trace.capture("order_placed", Order("ord_1001", datetime.now()))
+```
 
 Find the first change:
 

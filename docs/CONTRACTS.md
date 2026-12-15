@@ -103,13 +103,49 @@
 - The MVP SDK is synchronous.
 - `Trace(name)` creates one random session ID and starts its private sequence counter at `0`.
 - `Trace.capture(step, payload, source_file=None)` allocates the next sequence number before sending one snapshot.
-- The payload root must be a JSON object.
+- The payload root must be a JSON object after the conversion described below.
 - If `source_file` is omitted, the SDK records the direct caller's Python filename.
 - The SDK communicates only with the configured local DiffKitsune server.
 - Capture uses a short configurable timeout.
 - A DiffKitsune failure must never crash or freeze the developer's application.
 - Network errors and timeouts return an `unavailable` capture outcome instead of raising into the host application.
-- The SDK does not modify, summarize, or ask an LLM to interpret payloads.
+- The SDK never modifies the caller's payload object. It builds a separate JSON value from it, using only the conversions below, and does not summarize the payload or ask an LLM to interpret it.
+
+### Payload Conversion
+
+The SDK accepts common Python values as payloads and converts them to JSON before sending. Conversion applies at every depth, not only at the root.
+
+| Python value | Sent as |
+|---|---|
+| `dict`, `list`, `str`, `int`, `float`, `bool`, `None` | Unchanged |
+| Dataclass instance | Object of its fields, in field order |
+| Named tuple | Object of its fields, in field order |
+| Object with a callable `model_dump()` (such as a Pydantic v2 model) | The converted result of `model_dump()` |
+| `datetime`, `date`, `time` | ISO 8601 string from `isoformat()` |
+| `uuid.UUID`, `decimal.Decimal`, `pathlib` path | `str(value)` |
+| `Enum` member | Its converted `value` |
+| `tuple` | Array |
+| `set`, `frozenset` | Array in ascending order |
+
+- Object keys must already be strings; `int`, `float`, `bool` and `None` keys keep the standard JSON behaviour of becoming strings.
+- A value of any other type is rejected with `invalid_payload`; the SDK never falls back to `str()` or `repr()`.
+- A set whose items cannot be sorted, a reference cycle, a non-finite float, or an exception raised by `model_dump()` is rejected with `invalid_payload`.
+- A payload whose converted root is not a JSON object is rejected with `invalid_payload`.
+- A rejected payload is rejected locally and uses no sequence number.
+- Conversion happens before scrubbing on the server, so converted values are scrubbed by the same rules as plain dictionaries.
+
+### Unreachable-Server Warning
+
+- The first capture of a `Trace` that cannot reach the server (connection refused, connection error, or timeout) writes exactly one line to standard error:
+
+  `diffkitsune: no server at http://127.0.0.1:8420; nothing is being recorded for session sess_<id>. Start it with: diffkitsune up`
+
+- The address in the line is the configured URL. The line never contains payload content.
+- Each `Trace` warns at most once, even if later captures also fail.
+- No warning is written for `stored`, `duplicate`, `conflict` or `rejected` outcomes, or when the server answers with `503`.
+- Setting `DIFFKITSUNE_QUIET` to any non-empty value other than `0` turns the warning off.
+- Writing the warning never raises and adds no waiting; if standard error cannot be written, the warning is skipped.
+- The capture result is the same `unavailable` outcome whether or not the warning was written.
 - Background queues, async capture, batching, automatic retries, and offline replay are unsupported in the MVP.
 - Session IDs and sequence numbers are generated only by the SDK.
 - The SDK must be usable without changing the application's business logic.

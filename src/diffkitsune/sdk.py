@@ -5,8 +5,13 @@ dependencies. capture() never raises into the caller: every failure comes
 back as a result with status "rejected" or "unavailable".
 """
 
+import dataclasses
+import datetime
+import decimal
+import enum
 import json
 import os
+import pathlib
 import sys
 import threading
 import urllib.error
@@ -46,6 +51,56 @@ def _caller_source_file(depth: int) -> str:
     return path
 
 
+class _Unsupported(Exception):
+    """A payload value has no JSON conversion."""
+
+
+def _to_json(value: Any, path_ids: frozenset = frozenset()) -> Any:
+    """Build a new JSON-ready value from `value` without touching the original.
+
+    Conversions follow the Payload Conversion table in the contract; any
+    other type raises _Unsupported, as does a reference cycle.
+    """
+    if isinstance(value, enum.Enum):
+        return _to_json(value.value, path_ids)
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    if isinstance(value, (datetime.date, datetime.time)):
+        return value.isoformat()
+    if isinstance(value, (uuid.UUID, decimal.Decimal, pathlib.PurePath)):
+        return str(value)
+
+    if id(value) in path_ids:
+        raise _Unsupported("payload contains a reference cycle")
+    inner = path_ids | {id(value)}
+
+    if isinstance(value, dict):
+        converted = {}
+        for key, item in value.items():
+            if isinstance(key, enum.Enum) or not (key is None or isinstance(key, (str, int, float, bool))):
+                raise _Unsupported("object keys must be strings")
+            converted[key] = _to_json(item, inner)
+        return converted
+    if isinstance(value, tuple) and hasattr(type(value), "_fields"):
+        return {name: _to_json(item, inner) for name, item in zip(value._fields, value)}
+    if isinstance(value, (list, tuple)):
+        return [_to_json(item, inner) for item in value]
+    if isinstance(value, (set, frozenset)):
+        try:
+            return sorted(_to_json(item, inner) for item in value)
+        except TypeError:
+            raise _Unsupported("set items cannot be sorted") from None
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {f.name: _to_json(getattr(value, f.name), inner) for f in dataclasses.fields(value)}
+    if not isinstance(value, type) and callable(getattr(type(value), "model_dump", None)):
+        try:
+            dumped = value.model_dump()
+        except Exception:
+            raise _Unsupported("model_dump() failed") from None
+        return _to_json(dumped, inner)
+    raise _Unsupported(f"unsupported type {type(value).__name__}")
+
+
 class Trace:
     """One debugging session: a random session ID and its own seq counter.
 
@@ -64,8 +119,10 @@ class Trace:
         self.session_id = "sess_" + uuid.uuid4().hex
         self.timeout = timeout
         self._endpoint = url.rstrip("/") + "/api/telemetry"
+        self._url = url.rstrip("/")
         self._next_seq = 0
         self._lock = threading.Lock()
+        self._warned = False
         # An empty ProxyHandler makes sure local captures never go through a proxy.
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -75,20 +132,26 @@ class Trace:
             self._next_seq += 1
             return seq
 
-    def capture(self, step: str, payload: dict, source_file: str | None = None) -> dict[str, Any]:
+    def capture(self, step: str, payload: Any, source_file: str | None = None) -> dict[str, Any]:
         """Send one snapshot and return {"status", "session_id", "seq", ...}.
 
-        The payload is serialized, never modified. A payload that is not a
-        JSON object, or cannot be serialized, is rejected locally and uses
-        no seq number.
+        The payload is converted to a new JSON value and never modified.
+        Dataclasses, named tuples, objects with model_dump(), dates, UUIDs,
+        Decimals, paths, enums, tuples and sets are accepted. A payload that
+        is not a JSON object after conversion, or cannot be converted, is
+        rejected locally and uses no seq number.
         """
         try:
             if source_file is None:
                 source_file = _caller_source_file(1)
-            if not isinstance(payload, dict):
+            try:
+                converted = _to_json(payload)
+            except (_Unsupported, RecursionError):
+                return self._local_rejection("invalid_payload", "payload is not JSON-serializable")
+            if not isinstance(converted, dict):
                 return self._local_rejection("invalid_payload", "payload must be a JSON object")
             try:
-                payload_json = json.dumps(payload, allow_nan=False)
+                payload_json = json.dumps(converted, allow_nan=False)
             except (TypeError, ValueError, RecursionError):
                 return self._local_rejection("invalid_payload", "payload is not JSON-serializable")
 
@@ -109,6 +172,23 @@ class Trace:
             # Last line of defence: DiffKitsune must never break the host program.
             return {"status": UNAVAILABLE, "session_id": self.session_id, "seq": None,
                     "error": "client_error"}
+
+    def _warn_unreachable(self) -> None:
+        """Write one line to stderr the first time this Trace cannot reach the server."""
+        with self._lock:
+            if self._warned:
+                return
+            self._warned = True
+        if os.environ.get("DIFFKITSUNE_QUIET", "") not in ("", "0"):
+            return
+        try:
+            sys.stderr.write(
+                f"diffkitsune: no server at {self._url}; nothing is being recorded for "
+                f"session {self.session_id}. Start it with: diffkitsune up\n"
+            )
+            sys.stderr.flush()
+        except Exception:
+            pass
 
     def _local_rejection(self, code: str, message: str) -> dict[str, Any]:
         return {"status": REJECTED, "session_id": self.session_id, "seq": None,
@@ -139,9 +219,13 @@ class Trace:
             return {"status": REJECTED, "session_id": self.session_id, "seq": seq,
                     "error": reply.get("error", f"http_{error.code}"),
                     "message": reply.get("message", "")}
-        except (OSError, ValueError):
-            # Connection refused, timeouts and unreadable replies all mean the
-            # server could not take the event right now.
+        except OSError:
+            # Connection refused, connection errors and timeouts: nothing is listening.
+            self._warn_unreachable()
+            return {"status": UNAVAILABLE, "session_id": self.session_id, "seq": seq,
+                    "error": "server_unavailable"}
+        except ValueError:
+            # The server answered, but not with a readable reply.
             return {"status": UNAVAILABLE, "session_id": self.session_id, "seq": seq,
                     "error": "server_unavailable"}
 
