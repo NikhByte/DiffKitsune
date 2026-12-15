@@ -5,6 +5,12 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ## Unreleased
 
+### Changed
+
+- Changed arrays are split by content when that needs fewer changes: a set or
+  list that gains one item shows as one addition instead of every later index
+  shifting. Fixed-shape arrays keep the index-by-index view.
+
 ### Added
 
 - `diff --path`, `view --path` and the MCP `diff_session` `path` argument keep
