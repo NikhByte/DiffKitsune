@@ -137,6 +137,8 @@ def build_parser() -> argparse.ArgumentParser:
     view.add_argument("--out", help="page path (default: diffkitsune-SESSION_ID.html)")
     view.add_argument("--force", action="store_true", help="overwrite an existing file")
     view.add_argument("--path", type=_path_filter, help=PATH_HELP)
+    view.add_argument("--against", metavar="SESSION_B",
+                      help="write the compare page of SESSION_ID (A) against SESSION_B instead")
     view.add_argument(
         "--max",
         type=_bounded(1, 100_000),
@@ -491,16 +493,32 @@ def _print_diff_verbose(result: dict[str, Any], session_name: str | None, out: T
 def _write_view(args: argparse.Namespace, db_path, out: TextIO) -> int:
     from pathlib import Path
 
-    from diffkitsune.view import render
+    from diffkitsune.view import render, render_compare
 
-    events = (storage.read_session_events(db_path, args.session_id, read_only=True)
-              if db_path.exists() else [])
-    result = diff_session(args.session_id, events, args.max_differences, args.path)
-    if result["status"] == "not_found":
-        print(f"not_found: no session with id {args.session_id}", file=out)
-        return EXIT_NOT_FOUND
-    target = Path(args.out or f"diffkitsune-{args.session_id}.html")
-    page = render(result, events)
+    def load(session_id: str) -> list[dict[str, Any]]:
+        if not db_path.exists():
+            return []
+        return storage.read_session_events(db_path, session_id, read_only=True)
+
+    events = load(args.session_id)
+    if args.against is not None:
+        from diffkitsune.compare import compare_sessions
+
+        b_events = load(args.against)
+        result = compare_sessions(args.session_id, events, args.against, b_events,
+                                  args.path, args.max_differences)
+        if result["status"] == "not_found":
+            print(f"not_found: no session with id {result['missing'][0]}", file=out)
+            return EXIT_NOT_FOUND
+        target = Path(args.out or f"diffkitsune-{args.session_id}-vs-{args.against}.html")
+        page = render_compare(result, events, b_events)
+    else:
+        result = diff_session(args.session_id, events, args.max_differences, args.path)
+        if result["status"] == "not_found":
+            print(f"not_found: no session with id {args.session_id}", file=out)
+            return EXIT_NOT_FOUND
+        target = Path(args.out or f"diffkitsune-{args.session_id}.html")
+        page = render(result, events)
     try:
         mode = "w" if args.force else "x"
         with open(target, mode, encoding="utf-8") as handle:

@@ -210,6 +210,13 @@ with the second `auth` step of the other), and the output names the first
 step where the payloads differ, every pair that differs, and steps that only
 one run has. `--path` limits the comparison to part of the payload.
 
+For a page you can open in a browser or attach to a bug report, add
+`--against` to `view`:
+
+```bash
+diffkitsune view GOOD_SESSION --against BAD_SESSION   # diffkitsune-GOOD-vs-BAD.html
+```
+
 ## Redaction
 
 The server scrubs every payload before it is stored. A value is replaced with

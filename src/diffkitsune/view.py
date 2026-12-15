@@ -147,17 +147,90 @@ def render(result: dict[str, Any], events: list[dict[str, Any]]) -> str:
         parts.append(f'<p class="gap">gap: no events between seq {gap["after_seq"]} '
                      f'and {gap["before_seq"]}</p>')
 
+    return _page(session_name, _e(session_id), meta, parts)
+
+
+def _page(title: str, id_html: str, meta: str, parts: list[str]) -> str:
     return (
         "<!DOCTYPE html>\n"
         '<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         f'<meta http-equiv="Content-Security-Policy" content="{CSP}">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>{_e(session_name)} · DiffKitsune</title>\n"
+        f"<title>{_e(title)} · DiffKitsune</title>\n"
         f"<style>{STYLE}</style>\n</head>\n<body>\n<main>\n"
-        f"<h1>{_e(session_name)}</h1>\n"
-        f'<div class="id">{_e(session_id)}</div>\n'
+        f"<h1>{_e(title)}</h1>\n"
+        f'<div class="id">{id_html}</div>\n'
         f'<p class="meta">{_e(meta)}</p>\n'
         + "\n".join(parts)
         + "\n<footer>Written by diffkitsune view. Values were redacted before storage.</footer>\n"
         "</main>\n</body>\n</html>\n"
     )
+
+
+def _pair_heading(label: str, pair: dict[str, Any]) -> str:
+    prefix = f"{label} " if label else ""
+    files = sorted({pair["a_source_file"] or "(unknown file)", pair["b_source_file"] or "(unknown file)"})
+    return (f'<h2>{prefix}<span class="step">{_e(pair["step"])}</span>'
+            f'<span class="seq">A seq {pair["a_seq"]} · B seq {pair["b_seq"]}</span>'
+            f'<span class="file">{_e(" / ".join(files))}</span></h2>')
+
+
+def _folded(label: str, payload: Any) -> str:
+    text = json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2)
+    return f"<details><summary>{_e(label)}</summary><pre>{_e(text)}</pre></details>"
+
+
+def render_compare(result: dict[str, Any], a_events: list[dict[str, Any]],
+                   b_events: list[dict[str, Any]]) -> str:
+    """Build the page for a compare result (run A against run B)."""
+    from diffkitsune.cli import _expand
+
+    name_a, name_b = a_events[0]["session_name"], b_events[0]["session_name"]
+    a_payloads = {event["seq"]: event["payload"] for event in a_events}
+    b_payloads = {event["seq"]: event["payload"] for event in b_events}
+    differing = [pair for pair in result["pairs"] if pair["differences"]]
+    summary = [_count(len(result["pairs"]), "step") + " paired",
+               f"{len(differing)} differ" + ("s" if len(differing) == 1 else "")]
+    if result["only_in_a"]:
+        summary.append(f"{len(result['only_in_a'])} only in A")
+    if result["only_in_b"]:
+        summary.append(f"{len(result['only_in_b'])} only in B")
+    if "path_filter" in result:
+        summary.append(f"only {result['path_filter']}")
+    if result["status"] == "same":
+        summary.append("same: every paired step has the same payload")
+
+    def ordered(differences: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        changes = [change for difference in differences for change in _expand(difference)]
+        changes.sort(key=lambda change: (FIRST_MUTATION_RANK[change["kind"]], change["path"]))
+        return changes
+
+    parts: list[str] = []
+    if result["status"] == "diverged":
+        first = result["first_divergence"]
+        shown = ordered([{"path": first["path"], "kind": first["kind"],
+                          "before": first["a_value"], "after": first["b_value"]}])
+        parts.append(
+            f'<section class="first" data-step="{_e(first["step"])}" data-path="{_e(first["path"])}">'
+            + _pair_heading("▶ First divergence", first)
+            + f"<ul>{_change(shown[0])}</ul></section>"
+        )
+        for pair in differing:
+            parts.append(
+                '<section class="step-changes">' + _pair_heading("", pair)
+                + "<ul>" + "".join(_change(change) for change in ordered(pair["differences"])) + "</ul>"
+                + _folded(f"Payload in A at seq {pair['a_seq']}", a_payloads.get(pair["a_seq"]))
+                + _folded(f"Payload in B at seq {pair['b_seq']}", b_payloads.get(pair["b_seq"]))
+                + "</section>"
+            )
+        if result["truncated"]:
+            omitted = result["omitted"]
+            parts.append(f'<p class="note">... truncated: {omitted} more '
+                         f'difference{"" if omitted == 1 else "s"} not shown</p>')
+    for side in ("a", "b"):
+        for event in result[f"only_in_{side}"]:
+            parts.append(f'<p class="gap">only in {side.upper()}: seq {event["seq"]} {_e(event["step"])}</p>')
+
+    ids = (f'A {_e(result["session_a"])}<br>B {_e(result["session_b"])}')
+    title = name_a if name_a == name_b else f"{name_a} vs {name_b}"
+    return _page(f"{title}: A vs B", ids, " · ".join(summary), parts)

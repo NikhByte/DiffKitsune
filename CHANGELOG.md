@@ -7,6 +7,8 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- `diffkitsune view A --against B` writes the compare result as the same kind
+  of self-contained HTML page.
 - `diffkitsune export SESSION_ID` writes one session to a JSON file, and
   `diffkitsune import FILE [--as ID]` loads it, all or nothing, scrubbing the
   payloads again.
