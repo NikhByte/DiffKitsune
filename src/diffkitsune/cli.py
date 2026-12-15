@@ -7,7 +7,7 @@ import sqlite3
 import sys
 from typing import Any, TextIO
 
-from diffkitsune import storage
+from diffkitsune import __version__, storage
 from diffkitsune.diff import (
     ADDED,
     CHANGED,
@@ -57,6 +57,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--db",
         help="database file (default: $DIFFKITSUNE_DB, then ~/.diffkitsune/diffkitsune.db)",
     )
+    parser.add_argument("--version", action="version", version=f"diffkitsune {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
 
     up = commands.add_parser("up", help="start the local ingestion server on 127.0.0.1")
@@ -346,7 +347,11 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
     if args.command == "up":
         from diffkitsune.server import run
 
-        run(db_path, port=args.port)
+        try:
+            run(db_path, port=args.port)
+        except sqlite3.Error as error:
+            print(f"error: could not open the database: {type(error).__name__}", file=sys.stderr)
+            return EXIT_ERROR
         return EXIT_OK
 
     if args.command == "mcp":
