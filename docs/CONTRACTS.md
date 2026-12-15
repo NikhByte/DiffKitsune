@@ -70,7 +70,7 @@ These contracts define DiffKitsune 1.0. Every rule here is covered by the test s
 - `type_changed` is used when the JSON type changes, including a string becoming `null`.
 - Missing fields and fields containing `null` are different values.
 - Object fields are compared recursively.
-- Arrays are treated as complete values in diff results; DiffKitsune does not calculate individual array-item changes there. The default CLI view may split a changed array into the items that changed, for display only.
+- Arrays are treated as complete values in diff results; DiffKitsune does not calculate individual array-item changes there. The default CLI view may split a changed array into the items that changed, for display only: items are compared index by index, or aligned by content when that explains the change with fewer differences (an inserted item is then one addition, not a shift of every later index). Arrays longer than 2,000 items are always compared index by index.
 - Changed paths use JSON Pointer format, such as `/user/role`.
 - Diff results are sorted first by `seq`, then alphabetically by path, so repeated runs return identical output.
 - The first mutation comes from the earliest transition (by `seq`) that has differences. Within that transition a `changed` or `type_changed` value is chosen before a `removed` field, and a `removed` field before an `added` one; ties go to the alphabetically lowest path.
@@ -84,7 +84,7 @@ These contracts define DiffKitsune 1.0. Every rule here is covered by the test s
 ### Path Filter
 
 - A diff may be limited to one part of the payload with a path filter: a JSON Pointer such as `/user/role`, where `*` matches any one segment (`/rows/*/amount`). An empty filter matches everything. A filter that is not empty and does not start with `/` is rejected.
-- With a filter, changed arrays are split into the items that changed, compared by index, so the filter can reach inside them.
+- With a filter, changed arrays are split into the items that changed, the same way the default CLI view splits them, so the filter can reach inside them.
 - A difference is kept when its path lies at or under the filter, or when it changes a parent that contains the filtered path (for example, a whole object that was added).
 - The first mutation, ordering, truncation and gaps are computed from the kept differences only. The result carries `path_filter` with the filter as given.
 - When nothing matches, the result is `no_changes` with `path_filter` set.

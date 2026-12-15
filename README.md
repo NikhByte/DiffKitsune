@@ -109,7 +109,8 @@ trace.capture("order_placed", Order("ord_1001", datetime.now()))
 `diffkitsune diff SESSION_ID` prints a summary line, the first mutation, and
 each step that changed with only the fields that changed (`~` changed, `+`
 added, `−` removed). Arrays show just the items that changed, such as
-`/board/4 " " → "X"`. Add `--verbose` for every difference with full before
+`/board/4 " " → "X"`; an item inserted into a list shows as one `+` line
+rather than shifting every later index. Add `--verbose` for every difference with full before
 and after values. Colour is used in a terminal unless `NO_COLOR` is set.
 
 When every step changes the data on purpose, follow just the field you care

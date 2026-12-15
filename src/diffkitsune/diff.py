@@ -3,6 +3,7 @@
 Pure functions only: this module never touches the database.
 """
 
+import difflib
 import json
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -92,12 +93,20 @@ def diff_payloads(before: Any, after: Any) -> list[dict[str, Any]]:
     return differences
 
 
+MAX_ALIGNED_ITEMS = 2_000
+
+
 def expand_arrays(difference: dict[str, Any]) -> list[dict[str, Any]]:
     """Split a changed array into the items that changed.
 
-    Items are compared by index; nested objects and arrays inside them are
-    split further. Any other difference is returned unchanged. Seq, step and
-    source file metadata is copied onto every item.
+    Items are compared index by index, or aligned by content when that needs
+    fewer changes, so an inserted or removed item shows as one addition or
+    removal instead of shifting every later index. Items that take each
+    other's place are compared, and nested objects and arrays inside them are
+    split further. An added item is reported at its new index, a
+    removed item at its old one. Arrays longer than MAX_ALIGNED_ITEMS are
+    compared index by index. Any other difference is returned unchanged.
+    Seq, step and source file metadata is copied onto every item.
     """
     before, after = difference["before"], difference["after"]
     if difference["kind"] != CHANGED or not (isinstance(before, list) and isinstance(after, list)):
@@ -106,17 +115,45 @@ def expand_arrays(difference: dict[str, Any]) -> list[dict[str, Any]]:
             if key in difference}
     path = difference["path"]
     parts: list[dict[str, Any]] = []
-    for index in range(max(len(before), len(after))):
-        child = f"{path}/{index}"
-        if index >= len(after):
-            parts.append({**_difference(child, REMOVED, before[index], None, True, False), **meta})
-        elif index >= len(before):
-            parts.append({**_difference(child, ADDED, None, after[index], False, True), **meta})
-        else:
-            for inner in diff_payloads(before[index], after[index]):
-                inner.update(path=child + inner["path"], **meta)
-                parts.extend(expand_arrays(inner))
-    return parts
+
+    def removed(index: int) -> None:
+        parts.append({**_difference(f"{path}/{index}", REMOVED, before[index], None, True, False), **meta})
+
+    def added(index: int) -> None:
+        parts.append({**_difference(f"{path}/{index}", ADDED, None, after[index], False, True), **meta})
+
+    def compared(old: int, new: int) -> None:
+        for inner in diff_payloads(before[old], after[new]):
+            inner.update(path=f"{path}/{new}" + inner["path"], **meta)
+            parts.extend(expand_arrays(inner))
+
+    def walk(opcodes) -> list[dict[str, Any]]:
+        parts.clear()
+        for tag, i1, i2, j1, j2 in opcodes:
+            if tag == "equal":
+                continue
+            paired = min(i2 - i1, j2 - j1)
+            for offset in range(paired):
+                compared(i1 + offset, j1 + offset)
+            for index in range(i1 + paired, i2):
+                removed(index)
+            for index in range(j1 + paired, j2):
+                added(index)
+        return list(parts)
+
+    by_index = walk([("replace", 0, len(before), 0, len(after))])
+    by_content = walk(_array_opcodes(before, after))
+    # Content alignment only wins when it explains the change in fewer steps,
+    # so fixed-shape arrays (boards, coordinates) keep their index view.
+    return by_content if len(by_content) < len(by_index) else by_index
+
+
+def _array_opcodes(before: list[Any], after: list[Any]) -> list[tuple[str, int, int, int, int]]:
+    if max(len(before), len(after)) > MAX_ALIGNED_ITEMS:
+        return [("replace", 0, len(before), 0, len(after))]
+    canonical = [[json.dumps(item, sort_keys=True) for item in items] for items in (before, after)]
+    matcher = difflib.SequenceMatcher(None, canonical[0], canonical[1], autojunk=False)
+    return matcher.get_opcodes()
 
 
 def _pointer_tokens(pointer: str) -> list[str]:

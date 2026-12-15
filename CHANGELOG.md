@@ -5,6 +5,12 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ## Unreleased
 
+### Changed
+
+- Changed arrays are split by content when that needs fewer changes: a set or
+  list that gains one item shows as one addition instead of every later index
+  shifting. Fixed-shape arrays keep the index-by-index view.
+
 ### Added
 
 - `diffkitsune sessions --changed POINTER --step STEP --name TEXT` finds the
