@@ -85,3 +85,21 @@ def test_one_snapshot_is_singular(pytester: pytest.Pytester, server) -> None:
     )
     result = pytester.runpytest_subprocess(f"--diffkitsune-url=http://127.0.0.1:{server.port}")
     result.stdout.fnmatch_lines(["1 snapshot recorded. See what changed:"])
+
+
+def test_long_test_ids_keep_their_end(pytester: pytest.Pytester, server) -> None:
+    pytester.makepyfile(
+        """
+        import pytest
+
+        @pytest.mark.parametrize("case", ["y" * 70])
+        def test_long(diffkitsune_trace, case):
+            diffkitsune_trace.capture("only", {"a": 1})
+            assert False
+        """
+    )
+    result = pytester.runpytest_inprocess(f"--diffkitsune-url=http://127.0.0.1:{server.port}")
+    [event] = storage.read_session_events(server.db, _session_line(result.stdout.str()))
+    assert len(event["session_name"]) == 100
+    assert event["session_name"].startswith("…")
+    assert event["session_name"].endswith("y]")
