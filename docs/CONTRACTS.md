@@ -330,6 +330,7 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 | `diffkitsune sessions [--changed POINTER] [--step STEP] [--name TEXT] [--scan N]` | List recent sessions, or find the ones that match |
 | `diffkitsune diff SESSION_ID [--verbose] [--path POINTER]` | Show deterministic adjacent-step differences |
 | `diffkitsune view SESSION_ID [--out PATH] [--force] [--path POINTER]` | Write a read-only HTML page of the diff |
+| `diffkitsune compare SESSION_A SESSION_B [--path POINTER] [--max N]` | Compare two runs step by step |
 | `diffkitsune mcp` | Start the separate read-only MCP stdio process |
 
 - CLI query output comes from the same stored data and diff implementation used by MCP.
@@ -343,6 +344,18 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 - Export formats other than the `view` HTML page, interactive interfaces, color themes, search commands, and live tailing are unsupported.
 - Starting `diffkitsune mcp` must not start the HTTP server.
 - Server log messages must never be written into the MCP stdio protocol stream.
+
+## Compare Contract
+
+`diffkitsune compare SESSION_A SESSION_B [--path POINTER] [--max N]` compares two runs of the same program.
+
+- Events are paired by step name and occurrence: the k-th event named `auth` in A, by `seq`, is paired with the k-th event named `auth` in B. Pairs are listed in A's `seq` order.
+- Each pair's payloads are diffed with the diff rules above, A as `before` and B as `after`. A path filter applies as it does to `diff`.
+- The first divergence is the first pair with differences; within it, the difference is chosen as for the first mutation. It reports the step, both `seq` numbers and source files, the path, the kind, and both values with presence flags (`a_value`, `b_value`, `a_present`, `b_present`).
+- Events with no partner are listed as `only_in_a` or `only_in_b` with their `seq` and step.
+- The result status is `diverged`, `same` (every pair matches), or `not_found` with the `missing` session IDs. `not_found` exits with code 1.
+- At most `--max` differences are listed (default 1,000); `truncated` and `omitted` report the rest.
+- Both sessions are read with the database opened read-only.
 
 ## HTML View Contract
 
@@ -361,7 +374,7 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 
 ## MCP Contract
 
-The MCP server exposes exactly two read-only tools:
+The MCP server exposes exactly three read-only tools:
 
 ### `list_sessions`
 
@@ -378,6 +391,11 @@ The MCP server exposes exactly two read-only tools:
 - Computes the same adjacent-step diff as `diffkitsune diff`.
 - Returns the first mutation and bounded diff details.
 - It must not use an LLM or produce guessed root causes.
+
+### `compare_sessions`
+
+- Requires `session_a` and `session_b`; accepts an optional `path` filter.
+- Computes the same comparison as `diffkitsune compare` and is bounded like `diff_session`: differences are dropped from the last pairs until the response fits in 256 KiB, with `truncated` and `omitted` set.
 
 ### MCP Safety Rules
 

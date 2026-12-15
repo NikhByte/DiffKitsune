@@ -59,7 +59,7 @@ def test_exactly_two_tools_and_cli_agreement(db: Path) -> None:
         db, [("list_sessions", {}), ("diff_session", {"session_id": SESSION})]
     )
 
-    assert sorted(tools) == ["diff_session", "list_sessions"]
+    assert sorted(tools) == ["compare_sessions", "diff_session", "list_sessions"]
     assert [s["session_id"] for s in sessions["sessions"]] == [SESSION]
     assert diff == diff_session(SESSION, storage.read_session_events(db, SESSION))
     assert (diff["step"], diff["source_file"], diff["path"]) == ("billing_failed", "file_c.py", "/user/role")
@@ -100,7 +100,7 @@ def test_stdout_carries_only_the_protocol(db: Path) -> None:
     # Any stray print would break the client handshake in call_over_stdio.
     tools, _ = call_over_stdio(db, [])
 
-    assert len(tools) == 2
+    assert len(tools) == 3
 
 
 # Bounds and read-only behaviour (tool functions directly)

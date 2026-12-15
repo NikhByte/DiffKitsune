@@ -119,8 +119,19 @@ def build_parser() -> argparse.ArgumentParser:
         dest="max_differences",
         help="most differences to list (default: 1000)",
     )
+    compare = commands.add_parser("compare", help="compare two runs step by step")
+    compare.add_argument("session_a", help="the run that behaved (A)")
+    compare.add_argument("session_b", help="the run to check against it (B)")
+    compare.add_argument("--path", type=_path_filter, help=PATH_HELP)
+    compare.add_argument(
+        "--max",
+        type=_bounded(1, 100_000),
+        default=DEFAULT_MAX_DIFFERENCES,
+        dest="max_differences",
+        help="most differences to list (default: 1000)",
+    )
     commands.add_parser(
-        "mcp", help="serve the two read-only MCP tools over stdio (no HTTP server)"
+        "mcp", help="serve the read-only MCP tools over stdio (no HTTP server)"
     )
     return parser
 
@@ -239,6 +250,76 @@ def _change_line(change: dict[str, Any], width: int, style: _Style) -> str:
     if kind == TYPE_CHANGED:
         line += style("  (type changed)", "dim")
     return line
+
+
+def _compare(args: argparse.Namespace, db_path, out: TextIO) -> int:
+    from diffkitsune.compare import compare_sessions
+
+    def load(session_id: str) -> list[dict[str, Any]]:
+        if not db_path.exists():
+            return []
+        return storage.read_session_events(db_path, session_id, read_only=True)
+
+    a_events, b_events = load(args.session_a), load(args.session_b)
+    result = compare_sessions(args.session_a, a_events, args.session_b, b_events,
+                              args.path, args.max_differences)
+    if result["status"] == "not_found":
+        print(f"not_found: no session with id {result['missing'][0]}", file=out)
+        return EXIT_NOT_FOUND
+    _print_compare(result, a_events[0]["session_name"], b_events[0]["session_name"], out)
+    return EXIT_OK
+
+
+def _print_compare(result: dict[str, Any], name_a: str, name_b: str, out: TextIO) -> None:
+    style = _Style(out)
+    print(f"{style(name_a, 'bold')}  {style(result['session_a'], 'dim')}  vs  "
+          f"{style(name_b, 'bold')}  {style(result['session_b'], 'dim')}", file=out)
+    differing = [pair for pair in result["pairs"] if pair["differences"]]
+    summary = [_count(len(result["pairs"]), "step") + " paired", f"{len(differing)} differ"
+               + ("s" if len(differing) == 1 else "")]
+    if result["only_in_a"]:
+        summary.append(f"{len(result['only_in_a'])} only in A")
+    if result["only_in_b"]:
+        summary.append(f"{len(result['only_in_b'])} only in B")
+    if "path_filter" in result:
+        summary.append(f"only {result['path_filter']}")
+    print(style(f" {style.dot} ".join(summary), "dim"), file=out)
+
+    def where(pair: dict[str, Any]) -> str:
+        files = {pair["a_source_file"] or "(unknown file)", pair["b_source_file"] or "(unknown file)"}
+        return " / ".join(sorted(files))
+
+    if result["status"] == "same":
+        print("same: every paired step has the same payload", file=out)
+    else:
+        groups = [(pair, sorted((change for d in pair["differences"] for change in _expand(d)),
+                                key=lambda c: (FIRST_MUTATION_RANK[c["kind"]], c["path"])))
+                  for pair in differing]
+        width = min(40, max(len(change["path"]) for _, changes in groups for change in changes))
+        first = result["first_divergence"]
+        shown = _expand({"path": first["path"], "kind": first["kind"], "before": first["a_value"],
+                         "after": first["b_value"]})
+        shown.sort(key=lambda change: (FIRST_MUTATION_RANK[change["kind"]], change["path"]))
+        seqs = f"A seq {first['a_seq']} {style.dot} B seq {first['b_seq']}"
+        print("", file=out)
+        print(f"{style(style.mark + ' First divergence', 'yellow', 'bold')}  "
+              f"{style(first['step'], 'bold')}  {style(seqs, 'dim')}  {style(where(first), 'dim')}",
+              file=out)
+        print("    " + _change_line(shown[0], width, style), file=out)
+        print("", file=out)
+        for pair, changes in groups:
+            seqs = f"A seq {pair['a_seq']} {style.dot} B seq {pair['b_seq']}"
+            print(f"{style(pair['step'], 'bold')}  {style(seqs, 'dim')}  {style(where(pair), 'dim')}",
+                  file=out)
+            for change in changes:
+                print("    " + _change_line(change, width, style), file=out)
+        if result["truncated"]:
+            print(style(f"... truncated: {result['omitted']} more differences not shown", "dim"),
+                  file=out)
+    for side in ("a", "b"):
+        for event in result[f"only_in_{side}"]:
+            print(style(f"only in {side.upper()}: seq {event['seq']} {event['step']}", "yellow"),
+                  file=out)
 
 
 def _print_diff(result: dict[str, Any], session_name: str | None, event_count: int,
@@ -417,6 +498,9 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
                      if db_path.exists() else {"sessions": [], "more_to_scan": False})
             _print_found(found, args.scan, out)
             return EXIT_OK
+
+        if args.command == "compare":
+            return _compare(args, db_path, out)
 
         if args.command == "view":
             return _write_view(args, db_path, out)

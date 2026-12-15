@@ -7,6 +7,10 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- `diffkitsune compare GOOD BAD` pairs the steps of two runs by name and
+  occurrence and names the first step where their payloads differ. The MCP
+  server gains a third read-only tool, `compare_sessions`.
+
 - `diff --path`, `view --path` and the MCP `diff_session` `path` argument keep
   only the changes at or under a JSON Pointer, with `*` for any one segment.
 - `diffkitsune sessions --changed POINTER --step STEP --name TEXT` finds the

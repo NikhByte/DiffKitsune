@@ -103,14 +103,14 @@ import json, subprocess
 mcp = json.loads('''$MCP''')
 res = mcp["result"]
 cli = subprocess.run(["$DK","diff","--verbose","$SESSION"],capture_output=True,text=True,env={"NO_COLOR":"1","DIFFKITSUNE_DB":"$DB","PATH":""}).stdout
-ok = (mcp["tools"] == ["diff_session","list_sessions"]
+ok = (mcp["tools"] == ["compare_sessions","diff_session","list_sessions"]
       and f"step:    {res['step']}" in cli and res["step"] == "billing_failed"
       and res["source_file"].endswith("billing.py") and f"path:    {res['path']}" in cli
       and f"seq:     {res['from_seq']} -> {res['to_seq']}" in cli)
 print(1 if ok else 0)
 EOF
 )
-check "6. diff_session (MCP) returns the same first mutation as the CLI; exactly two tools" "$([ "$P6" = 1 ] && echo 1)"
+check "6. diff_session (MCP) returns the same first mutation as the CLI; exactly three read-only tools" "$([ "$P6" = 1 ] && echo 1)"
 
 # 7 identical event again -> no new row
 start_server
@@ -167,7 +167,7 @@ async def main():
         async with ClientSession(r, w) as c:
             await c.initialize()
             names = [t.name for t in (await c.list_tools()).tools]
-            assert names == ["diff_session", "list_sessions"] or sorted(names) == ["diff_session", "list_sessions"]
+            assert sorted(names) == ["compare_sessions", "diff_session", "list_sessions"]
             await c.call_tool("list_sessions", {"limit": 100})
             await c.call_tool("diff_session", {"session_id": "$SESSION"})
             for bad in ("insert_event", "run_sql", "execute", "shell"):
@@ -187,7 +187,7 @@ try:
     c.execute('DELETE FROM events'); print('writable')
 except sqlite3.OperationalError as e:
     print('readonly')")
-check "12. MCP tools leave the DB and WAL bytes unchanged; only two read tools exist; read-only mode refuses writes" \
+check "12. MCP tools leave the DB and WAL bytes unchanged; only the three read tools exist; read-only mode refuses writes" \
   "$([ "$H1" = "$H2" ] && [ "$W1" = "$W2" ] && [ "$RO" = readonly ] && echo 1)" "db $H1/$H2 wal $W1/$W2 $RO"
 
 # 13 five minutes

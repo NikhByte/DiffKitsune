@@ -1,4 +1,4 @@
-"""Read-only MCP server over stdio with exactly two tools.
+"""Read-only MCP server over stdio with exactly three tools.
 
 list_sessions and diff_session call the same storage and diff functions as
 the CLI. The database is opened with SQLite's mode=ro, every query has a row
@@ -123,8 +123,43 @@ def diff_session_tool(
     return result
 
 
+def compare_sessions_tool(
+    db_path: Path, session_a: str, session_b: str, path: str | None = None,
+    max_differences: int = DEFAULT_MAX_DIFFERENCES,
+) -> dict[str, Any]:
+    """Step-by-step comparison of two runs, bounded like diff_session."""
+    from diffkitsune.compare import compare_sessions
+
+    if path is not None:
+        try:
+            validate_path_filter(path)
+        except ValueError as error:
+            return {"status": "rejected", "error": "invalid_path", "message": str(error)}
+    if not db_path.exists():
+        return compare_sessions(session_a, [], session_b, [])
+    try:
+        a_events, b_events = (
+            storage.read_session_events(db_path, sid, limit=MAX_SESSION_EVENTS, read_only=True)
+            for sid in (session_a, session_b)
+        )
+    except sqlite3.Error:
+        return _unavailable()
+    result = compare_sessions(session_a, a_events, session_b, b_events, path, max_differences)
+    # Drop differences from the last pairs until the response fits, counting them as omitted.
+    while _size(result) > MAX_RESPONSE_BYTES:
+        pair = next((p for p in reversed(result["pairs"]) if p["differences"]), None)
+        if pair is None:
+            result["pairs"].pop()
+        else:
+            pair["differences"].pop()
+        result.update(truncated=True, omitted=result.get("omitted", 0) + (pair is not None))
+        if not result["pairs"]:
+            break
+    return result
+
+
 def build_server(db_path: str | Path):
-    """Create the FastMCP server exposing exactly list_sessions and diff_session."""
+    """Create the FastMCP server exposing exactly list_sessions, diff_session and compare_sessions."""
     from mcp.server.fastmcp import FastMCP
 
     db_path = Path(db_path)
@@ -145,9 +180,14 @@ def build_server(db_path: str | Path):
         """Show where a session's payload first changed (step, source file, path, before/after) and every later difference, ordered by seq. Optional path: a JSON Pointer such as /rows/*/amount to keep only changes at or under it (* matches any one segment)."""
         return diff_session_tool(db_path, session_id, path=path)
 
+    @server.tool()
+    def compare_sessions(session_a: str, session_b: str, path: str | None = None) -> dict[str, Any]:
+        """Compare two runs of the same program step by step: steps are paired by name and occurrence, and the result names the first step where the payloads differ (a_value from session_a, b_value from session_b), every differing pair, and steps found in only one run. Optional path: a JSON Pointer filter such as /user/role (* matches any one segment)."""
+        return compare_sessions_tool(db_path, session_a, session_b, path)
+
     return server
 
 
 def run(db_path: str | Path) -> None:
-    """Serve the two tools over stdio until the client disconnects."""
+    """Serve the tools over stdio until the client disconnects."""
     build_server(db_path).run("stdio")

@@ -153,6 +153,19 @@ network, and every stored value shown as text. Under each changed step, the
 full stored payload opens on click. An existing file is kept unless you pass
 `--force`.
 
+## Comparing Two Runs
+
+When the same program works one time and fails the next, compare the runs:
+
+```bash
+diffkitsune compare GOOD_SESSION BAD_SESSION
+```
+
+Steps are paired by name and occurrence (the second `auth` step of one run
+with the second `auth` step of the other), and the output names the first
+step where the payloads differ, every pair that differs, and steps that only
+one run has. `--path` limits the comparison to part of the payload.
+
 ## Redaction
 
 The server scrubs every payload before it is stored. A value is replaced with
@@ -174,8 +187,8 @@ secret or personal detail.
 
 ## MCP Tools
 
-`diffkitsune mcp` serves two read-only tools over stdio, `list_sessions` and
-`diff_session`, for an AI coding agent. It opens the database read-only, never
+`diffkitsune mcp` serves three read-only tools over stdio for an AI coding
+agent: `list_sessions`, `diff_session` and `compare_sessions`. It opens the database read-only, never
 starts the HTTP server, and keeps every response under 256 KiB. Register it in
 your MCP client with the command `diffkitsune mcp` (add `--db PATH` if you use a
 non-default database).
