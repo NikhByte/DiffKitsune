@@ -15,8 +15,9 @@ from diffkitsune.diff import (
     FIRST_MUTATION_RANK,
     REMOVED,
     TYPE_CHANGED,
-    diff_payloads,
     diff_session,
+    expand_arrays,
+    validate_path_filter,
 )
 
 EXIT_OK = 0
@@ -46,6 +47,16 @@ def _bounded(low: int, high: int):
         return value
 
     return parse
+
+
+PATH_HELP = "show only changes at or under this JSON Pointer; * matches any one segment"
+
+
+def _path_filter(text: str) -> str:
+    try:
+        return validate_path_filter(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -80,6 +91,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="max_differences",
         help="most differences to list (default: 1000)",
     )
+    diff.add_argument("--path", type=_path_filter, help=PATH_HELP)
     diff.add_argument(
         "--verbose",
         action="store_true",
@@ -89,6 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
     view.add_argument("session_id")
     view.add_argument("--out", help="page path (default: diffkitsune-SESSION_ID.html)")
     view.add_argument("--force", action="store_true", help="overwrite an existing file")
+    view.add_argument("--path", type=_path_filter, help=PATH_HELP)
     view.add_argument(
         "--max",
         type=_bounded(1, 100_000),
@@ -150,23 +163,8 @@ class _Style:
 
 
 def _expand(difference: dict[str, Any]) -> list[dict[str, Any]]:
-    """Split a changed array into the items that changed, for display only."""
-    before, after = difference["before"], difference["after"]
-    if difference["kind"] != CHANGED or not (isinstance(before, list) and isinstance(after, list)):
-        return [difference]
-    path = difference["path"]
-    parts: list[dict[str, Any]] = []
-    for index in range(max(len(before), len(after))):
-        child = f"{path}/{index}"
-        if index >= len(after):
-            parts.append({"path": child, "kind": REMOVED, "before": before[index], "after": None})
-        elif index >= len(before):
-            parts.append({"path": child, "kind": ADDED, "before": None, "after": after[index]})
-        else:
-            for inner in diff_payloads(before[index], after[index]):
-                inner["path"] = child + inner["path"]
-                parts.extend(_expand(inner))
-    return parts
+    """Split a changed array into the items that changed, for display."""
+    return expand_arrays(difference)
 
 
 def _changes(differences: list[dict[str, Any]]) -> dict[tuple, list[dict[str, Any]]]:
@@ -216,15 +214,18 @@ def _print_diff(result: dict[str, Any], session_name: str | None, event_count: i
         return
     gaps = result.get("gaps", [])
     gap_text = _count(len(gaps), "gap") if gaps else "no gaps"
+    only = f" {style.dot} only {result['path_filter']}" if "path_filter" in result else ""
     if status == "no_changes":
-        print(style(f"{_count(event_count, 'event')} {style.dot} no_changes: every step has the same "
-                    f"payload {style.dot} {gap_text}", "dim"), file=out)
+        what = (f"nothing changed under {result['path_filter']}" if only
+                else "every step has the same payload")
+        print(style(f"{_count(event_count, 'event')} {style.dot} no_changes: {what} "
+                    f"{style.dot} {gap_text}", "dim"), file=out)
     else:
         groups = _changes(result["differences"])
         total = sum(len(changes) for changes in groups.values())
         print(style(f"{_count(event_count, 'event')} {style.dot} "
                     f"{_count(len(groups), 'step')} changed {style.dot} "
-                    f"{_count(total, 'change')} {style.dot} {gap_text}", "dim"), file=out)
+                    f"{_count(total, 'change')} {style.dot} {gap_text}{only}", "dim"), file=out)
         width = max(len(change["path"]) for changes in groups.values() for change in changes)
         width = min(width, 40)
         first = _expand(result)
@@ -273,7 +274,10 @@ def _print_diff_verbose(result: dict[str, Any], session_name: str | None, out: T
 
     print(label, file=out)
     if status == "no_changes":
-        print("no_changes: every step has the same payload", file=out)
+        if "path_filter" in result:
+            print(f"no_changes: nothing changed under {result['path_filter']}", file=out)
+        else:
+            print("no_changes: every step has the same payload", file=out)
     else:
         print("", file=out)
         print("First mutation", file=out)
@@ -319,7 +323,7 @@ def _write_view(args: argparse.Namespace, db_path, out: TextIO) -> int:
 
     events = (storage.read_session_events(db_path, args.session_id, read_only=True)
               if db_path.exists() else [])
-    result = diff_session(args.session_id, events, args.max_differences)
+    result = diff_session(args.session_id, events, args.max_differences, args.path)
     if result["status"] == "not_found":
         print(f"not_found: no session with id {args.session_id}", file=out)
         return EXIT_NOT_FOUND
@@ -370,7 +374,7 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
             return _write_view(args, db_path, out)
 
         events = storage.read_session_events(db_path, args.session_id) if db_path.exists() else []
-        result = diff_session(args.session_id, events, args.max_differences)
+        result = diff_session(args.session_id, events, args.max_differences, args.path)
         session_name = events[0]["session_name"] if events else None
         if args.verbose:
             _print_diff_verbose(result, session_name, out)

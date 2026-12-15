@@ -81,6 +81,14 @@ These contracts define DiffKitsune 1.0. Every rule here is covered by the test s
 - A session with fewer than two stored events returns `insufficient_data`.
 - A session with multiple events but no differences returns `no_changes`.
 
+### Path Filter
+
+- A diff may be limited to one part of the payload with a path filter: a JSON Pointer such as `/user/role`, where `*` matches any one segment (`/rows/*/amount`). An empty filter matches everything. A filter that is not empty and does not start with `/` is rejected.
+- With a filter, changed arrays are split into the items that changed, compared by index, so the filter can reach inside them.
+- A difference is kept when its path lies at or under the filter, or when it changes a parent that contains the filtered path (for example, a whole object that was added).
+- The first mutation, ordering, truncation and gaps are computed from the kept differences only. The result carries `path_filter` with the filter as given.
+- When nothing matches, the result is `no_changes` with `path_filter` set.
+
 ### Expected First-Mutation Result
 
 ```json
@@ -319,8 +327,8 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 |---|---|
 | `diffkitsune up` | Start the local ingestion server |
 | `diffkitsune sessions` | List recent sessions |
-| `diffkitsune diff SESSION_ID [--verbose]` | Show deterministic adjacent-step differences |
-| `diffkitsune view SESSION_ID [--out PATH] [--force]` | Write a read-only HTML page of the diff |
+| `diffkitsune diff SESSION_ID [--verbose] [--path POINTER]` | Show deterministic adjacent-step differences |
+| `diffkitsune view SESSION_ID [--out PATH] [--force] [--path POINTER]` | Write a read-only HTML page of the diff |
 | `diffkitsune mcp` | Start the separate read-only MCP stdio process |
 
 - CLI query output comes from the same stored data and diff implementation used by MCP.
@@ -363,6 +371,7 @@ The MCP server exposes exactly two read-only tools:
 ### `diff_session`
 
 - Requires `session_id`.
+- Accepts an optional `path` filter with the same rules as `diffkitsune diff --path`; an invalid filter returns `rejected` with error `invalid_path`.
 - Computes the same adjacent-step diff as `diffkitsune diff`.
 - Returns the first mutation and bounded diff details.
 - It must not use an LLM or produce guessed root causes.

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from diffkitsune import storage
-from diffkitsune.diff import DEFAULT_MAX_DIFFERENCES, diff_session
+from diffkitsune.diff import DEFAULT_MAX_DIFFERENCES, diff_session, validate_path_filter
 
 MAX_RESPONSE_BYTES = 262_144
 MAX_SESSION_EVENTS = 10_000
@@ -74,11 +74,19 @@ def _fit(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def diff_session_tool(
-    db_path: Path, session_id: str, max_differences: int = DEFAULT_MAX_DIFFERENCES
+    db_path: Path,
+    session_id: str,
+    max_differences: int = DEFAULT_MAX_DIFFERENCES,
+    path: str | None = None,
 ) -> dict[str, Any]:
     """The same adjacent-step diff as `diffkitsune diff`, bounded."""
+    if path is not None:
+        try:
+            validate_path_filter(path)
+        except ValueError as error:
+            return {"status": "rejected", "error": "invalid_path", "message": str(error)}
     if not db_path.exists():
-        return diff_session(session_id, [])
+        return diff_session(session_id, [], path=path)
     try:
         events = storage.read_session_events(
             db_path, session_id, limit=MAX_SESSION_EVENTS + 1, read_only=True
@@ -91,7 +99,7 @@ def diff_session_tool(
     except sqlite3.Error:
         return _unavailable()
 
-    result = diff_session(session_id, events, max_differences)
+    result = diff_session(session_id, events, max_differences, path)
     if omitted_events:
         result = {**result, "truncated": True, "omitted_events": omitted_events}
     if result["status"] == "changed":
@@ -112,9 +120,9 @@ def build_server(db_path: str | Path):
         return list_sessions_tool(db_path, limit)
 
     @server.tool()
-    def diff_session(session_id: str) -> dict[str, Any]:
-        """Show where a session's payload first changed (step, source file, path, before/after) and every later difference, ordered by seq."""
-        return diff_session_tool(db_path, session_id)
+    def diff_session(session_id: str, path: str | None = None) -> dict[str, Any]:
+        """Show where a session's payload first changed (step, source file, path, before/after) and every later difference, ordered by seq. Optional path: a JSON Pointer such as /rows/*/amount to keep only changes at or under it (* matches any one segment)."""
+        return diff_session_tool(db_path, session_id, path=path)
 
     return server
 

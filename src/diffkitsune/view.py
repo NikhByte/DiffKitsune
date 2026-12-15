@@ -109,14 +109,18 @@ def render(result: dict[str, Any], events: list[dict[str, Any]]) -> str:
     if status == "insufficient_data":
         meta = "insufficient_data: a diff needs at least two stored events"
     elif status == "no_changes":
-        meta = (f"{_count(len(events), 'event')} · no_changes: every step has the same "
-                f"payload · {_count(len(gaps), 'gap') if gaps else 'no gaps'}")
+        what = (f"nothing changed under {result['path_filter']}" if "path_filter" in result
+                else "every step has the same payload")
+        meta = (f"{_count(len(events), 'event')} · no_changes: {what} · "
+                f"{_count(len(gaps), 'gap') if gaps else 'no gaps'}")
     else:
         groups = _changes(result["differences"])
         total = sum(len(changes) for changes in groups.values())
         meta = (f"{_count(len(events), 'event')} · {_count(len(groups), 'step')} changed "
                 f"· {_count(total, 'change')} · "
                 f"{_count(len(gaps), 'gap') if gaps else 'no gaps'}")
+        if "path_filter" in result:
+            meta += f" · only {result['path_filter']}"
         first = _expand(result)
         first.sort(key=lambda change: (FIRST_MUTATION_RANK[change["kind"]], change["path"]))
         parts.append(

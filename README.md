@@ -112,6 +112,17 @@ added, `−` removed). Arrays show just the items that changed, such as
 `/board/4 " " → "X"`. Add `--verbose` for every difference with full before
 and after values. Colour is used in a terminal unless `NO_COLOR` is set.
 
+When every step changes the data on purpose, follow just the field you care
+about with `--path`, a JSON Pointer where `*` matches any one segment:
+
+```bash
+diffkitsune diff SESSION_ID --path '/rows/*/amount'
+```
+
+Only changes at or under that path are shown, and the first mutation is the
+first change to it. `view --path` and the MCP `diff_session` tool take the same
+filter.
+
 To read or share a diff in a browser, write it as one HTML page:
 
 ```bash
