@@ -13,6 +13,9 @@ dependencies = [
   "uvicorn>=0.30,<1",
 ]
 
+[project.scripts]
+diffkitsune = "diffkitsune.cli:main"
+
 [project.optional-dependencies]
 dev = [
   "pytest>=8,<10",

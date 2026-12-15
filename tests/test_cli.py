@@ -1,0 +1,207 @@
+import io
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from diffkitsune import cli, storage
+
+
+FIXTURE_PATH = Path(__file__).parent / "fixtures" / "telemetry_cases.json"
+
+
+def load_cases() -> dict:
+    return json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+
+
+def run(*argv: str) -> tuple[int, str]:
+    out = io.StringIO()
+    code = cli.main(list(argv), out=out)
+    return code, out.getvalue()
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> Path:
+    path = tmp_path / "diffkitsune.db"
+    storage.init_db(path)
+    for event in load_cases()["acceptance_session"]["events"]:
+        storage.insert_event(path, event)
+    return path
+
+
+# diff
+
+
+def test_diff_shows_first_mutation_before_all_differences(db: Path) -> None:
+    code, output = run("--db", str(db), "diff", "sess_acceptance_001")
+
+    assert code == 0
+    first = output.index("First mutation")
+    listing = output.index("All differences")
+    assert first < listing
+    head = output[first:listing]
+    assert "step:    billing_failed" in head
+    assert "file:    file_c.py" in head
+    assert "seq:     1 -> 2" in head
+    assert "path:    /user/discount" in head
+    assert "before:  (missing)" in head
+    tail = output[listing:]
+    assert tail.index("/user/discount") < tail.index("/user/plan") < tail.index("/user/role")
+    assert 'type_changed  /user/role  "admin" -> null' in tail
+    assert 'removed       /user/plan  "pro" -> (missing)' in tail
+
+
+def test_diff_output_is_identical_on_repeat_runs(db: Path) -> None:
+    assert run("--db", str(db), "diff", "sess_acceptance_001") == run(
+        "--db", str(db), "diff", "sess_acceptance_001"
+    )
+
+
+def test_diff_never_shows_scrubbed_secrets(db: Path) -> None:
+    _, output = run("--db", str(db), "diff", "sess_acceptance_001")
+
+    assert "fake-" not in output
+
+
+def test_unknown_session_is_not_found_with_nonzero_exit(db: Path) -> None:
+    code, output = run("--db", str(db), "diff", "missing")
+
+    assert code == 1
+    assert "not_found" in output
+
+
+def test_single_event_session_is_insufficient_data(db: Path) -> None:
+    storage.insert_event(db, {"session_id": "one", "session_name": "solo", "seq": 0,
+                              "step": "only", "source_file": None, "payload": {}})
+
+    code, output = run("--db", str(db), "diff", "one")
+
+    assert code == 0
+    assert "insufficient_data" in output
+
+
+def test_identical_events_are_no_changes(db: Path) -> None:
+    for seq in range(2):
+        storage.insert_event(db, {"session_id": "same", "session_name": "same", "seq": seq,
+                                  "step": f"s{seq}", "source_file": None, "payload": {"a": 1}})
+
+    code, output = run("--db", str(db), "diff", "same")
+
+    assert code == 0
+    assert "no_changes" in output
+
+
+def test_diff_reports_gaps_and_truncation(db: Path) -> None:
+    for seq in (0, 3):
+        storage.insert_event(db, {"session_id": "gappy", "session_name": "g", "seq": seq,
+                                  "step": f"s{seq}", "source_file": None,
+                                  "payload": {"a": seq, "b": seq}})
+
+    _, output = run("--db", str(db), "diff", "gappy", "--max", "1")
+
+    assert "gap: no events between seq 0 and 3" in output
+    assert "truncated: 1 more differences not shown" in output
+
+
+# sessions
+
+
+def test_sessions_lists_recorded_sessions(db: Path) -> None:
+    code, output = run("--db", str(db), "sessions")
+
+    assert code == 0
+    assert "sess_acceptance_001" in output
+    assert "checkout" in output
+    assert output.splitlines()[0].startswith("SESSION")
+
+
+def test_sessions_respects_limit(db: Path) -> None:
+    storage.insert_event(db, {"session_id": "other", "session_name": "o", "seq": 0,
+                              "step": "s", "source_file": None, "payload": {}})
+
+    _, output = run("--db", str(db), "sessions", "--limit", "1")
+
+    assert len(output.splitlines()) == 2
+
+
+# Database path
+
+
+def test_missing_database_is_not_created_by_read_commands(tmp_path: Path) -> None:
+    path = tmp_path / "nothing.db"
+
+    assert run("--db", str(path), "sessions") == (0, "No sessions recorded yet.\n")
+    assert run("--db", str(path), "diff", "x")[0] == 1
+    assert not path.exists()
+
+
+def test_db_flag_wins_over_environment(
+    db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DIFFKITSUNE_DB", str(tmp_path / "env.db"))
+
+    _, output = run("--db", str(db), "sessions")
+
+    assert "sess_acceptance_001" in output
+
+
+def test_environment_is_used_without_db_flag(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DIFFKITSUNE_DB", str(db))
+
+    _, output = run("sessions")
+
+    assert "sess_acceptance_001" in output
+
+
+# up
+
+
+def test_up_starts_the_server_on_localhost_with_resolved_db(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = []
+    monkeypatch.setattr("diffkitsune.server.run", lambda path, port: calls.append((path, port)))
+
+    assert run("--db", str(db), "up", "--port", "9000")[0] == 0
+    assert run("--db", str(db), "up")[0] == 0
+    assert calls == [(db, 9000), (db, 8420)]
+
+
+# Invalid arguments
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["unknown"],
+        ["diff"],
+        ["up", "--port", "0"],
+        ["up", "--port", "70000"],
+        ["sessions", "--limit", "0"],
+        ["sessions", "--limit", "101"],
+        ["diff", "x", "--max", "abc"],
+    ],
+)
+def test_invalid_arguments_exit_nonzero(argv: list[str], tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as caught:
+        cli.main(["--db", str(tmp_path / "x.db"), *argv])
+
+    assert caught.value.code == 2
+
+
+def test_module_entry_point_exit_code(db: Path) -> None:
+    found = subprocess.run(
+        [sys.executable, "-m", "diffkitsune.cli", "--db", str(db), "diff", "sess_acceptance_001"],
+        capture_output=True, text=True,
+    )
+    missing = subprocess.run(
+        [sys.executable, "-m", "diffkitsune.cli", "--db", str(db), "diff", "nope"],
+        capture_output=True, text=True,
+    )
+
+    assert found.returncode == 0
+    assert "First mutation" in found.stdout
+    assert missing.returncode == 1
