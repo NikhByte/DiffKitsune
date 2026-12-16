@@ -160,6 +160,15 @@ def _pointer_tokens(pointer: str) -> list[str]:
     return pointer.split("/")[1:] if pointer else []
 
 
+def validate_seq_range(from_seq: int | None, to_seq: int | None) -> None:
+    """Raise ValueError unless the bounds are whole numbers of 0 or more, in order."""
+    for name, value in (("from_seq", from_seq), ("to_seq", to_seq)):
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 0):
+            raise ValueError(f"{name} must be 0 or more")
+    if from_seq is not None and to_seq is not None and from_seq > to_seq:
+        raise ValueError("from_seq must not be after to_seq")
+
+
 def resolve_pointer(value: Any, pointer: str) -> tuple[bool, Any]:
     """Follow an exact JSON Pointer (no wildcards); (False, None) when it leads nowhere."""
     for raw in pointer.split("/")[1:] if pointer else []:
@@ -237,8 +246,14 @@ def diff_session(
     max_differences: int = DEFAULT_MAX_DIFFERENCES,
     path: str | None = None,
     ignore: Iterable[str] = (),
+    from_seq: int | None = None,
+    to_seq: int | None = None,
 ) -> dict[str, Any]:
     """Compare each event with the previous stored event of the session.
+
+    from_seq and to_seq keep only the events in that inclusive seq range, so
+    only transitions inside it are compared; the result then says so in
+    "seq_range".
 
     Events may arrive in any order; they are sorted by seq. The result's
     status is "not_found" (no events), "insufficient_data" (one event),
@@ -260,12 +275,19 @@ def diff_session(
     if path is not None:
         validate_path_filter(path)
     ignore = validate_ignore(ignore)
+    validate_seq_range(from_seq, to_seq)
+    ranged = from_seq is not None or to_seq is not None
+    in_range = {"seq_range": [from_seq, to_seq]} if ranged else {}
 
     ordered = sorted(events, key=lambda event: event["seq"])
     if not ordered:
         return {"status": NOT_FOUND, "session_id": session_id}
+    if ranged:
+        ordered = [event for event in ordered
+                   if (from_seq is None or event["seq"] >= from_seq)
+                   and (to_seq is None or event["seq"] <= to_seq)]
     if len(ordered) < 2:
-        return {"status": INSUFFICIENT_DATA, "session_id": session_id}
+        return {"status": INSUFFICIENT_DATA, "session_id": session_id, **in_range}
 
     differences: list[dict[str, Any]] = []
     gaps: list[dict[str, int]] = []
@@ -295,6 +317,7 @@ def diff_session(
     extra: dict[str, Any] = {} if path is None else {"path_filter": path}
     if ignore:
         extra["ignored"] = ignore
+    extra.update(in_range)
 
     if not differences:
         return {"status": NO_CHANGES, "session_id": session_id, "gaps": gaps, **extra}

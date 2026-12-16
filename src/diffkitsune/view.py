@@ -97,7 +97,7 @@ def _heading(label: str, from_seq: int, to_seq: int, step: str, source_file: str
 def render(result: dict[str, Any], events: list[dict[str, Any]]) -> str:
     """Build the page for a diff result and the session's stored events."""
     # Imported here so the CLI module stays the only place that imports this one.
-    from diffkitsune.cli import _changes, _expand
+    from diffkitsune.cli import _changes, _expand, _range_text
 
     session_id = result["session_id"]
     session_name = events[0]["session_name"] if events else "(unnamed)"
@@ -115,6 +115,8 @@ def render(result: dict[str, Any], events: list[dict[str, Any]]) -> str:
                 f"{_count(len(gaps), 'gap') if gaps else 'no gaps'}")
         if result.get("ignored"):
             meta += f" · ignoring {', '.join(result['ignored'])}"
+        if "seq_range" in result:
+            meta += f" · {_range_text(result)}"
     else:
         groups = _changes(result["differences"])
         total = sum(len(changes) for changes in groups.values())
@@ -125,6 +127,8 @@ def render(result: dict[str, Any], events: list[dict[str, Any]]) -> str:
             meta += f" · only {result['path_filter']}"
         if result.get("ignored"):
             meta += f" · ignoring {', '.join(result['ignored'])}"
+        if "seq_range" in result:
+            meta += f" · {_range_text(result)}"
         first = _expand(result)
         first.sort(key=lambda change: (FIRST_MUTATION_RANK[change["kind"]], change["path"]))
         parts.append(

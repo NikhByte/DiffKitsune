@@ -190,10 +190,13 @@ def read_session_events(
     session_id: str,
     limit: int | None = None,
     read_only: bool = False,
+    from_seq: int | None = None,
+    to_seq: int | None = None,
 ) -> list[dict[str, Any]]:
     """Return a session's events in ascending seq order; [] if it is unknown.
 
-    With a limit, only the first `limit` events by seq are returned.
+    With a limit, only the first `limit` events by seq are returned. from_seq
+    and to_seq keep only events in that inclusive seq range.
     """
     with closing(connect(path, read_only)) as connection:
         rows = connection.execute(
@@ -201,11 +204,12 @@ def read_session_events(
             SELECT session_id, session_name, seq, step, source_file,
                    payload_json, created_at_utc
             FROM events
-            WHERE session_id = ?
+            WHERE session_id = ? AND seq >= ? AND seq <= ?
             ORDER BY seq ASC
             LIMIT ?
             """,
-            (session_id, -1 if limit is None else limit),
+            (session_id, 0 if from_seq is None else from_seq,
+             2**63 - 1 if to_seq is None else to_seq, -1 if limit is None else limit),
         ).fetchall()
 
     return [

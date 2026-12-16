@@ -81,6 +81,13 @@ These contracts define DiffKitsune 1.0. Every rule here is covered by the test s
 - A session with fewer than two stored events returns `insufficient_data`.
 - A session with multiple events but no differences returns `no_changes`.
 
+### Seq Range
+
+- A diff may be limited to an inclusive range of `seq` numbers with `from_seq` and `to_seq`; either end may be left open. Both must be whole numbers of 0 or more, and `from_seq` must not be after `to_seq`.
+- Only events inside the range are compared, so the first event in the range is the baseline and transitions across its edges are not reported. Gaps are reported only inside the range.
+- The result carries `seq_range` as `[from_seq, to_seq]`, with `null` for an open end. A range that holds fewer than two events of a known session returns `insufficient_data`.
+- `diffkitsune diff` and `view` take `--from-seq` and `--to-seq`; `view --against` does not. The MCP `diff_session` tool takes `from_seq` and `to_seq` and reads only that range from the database, so a range can reach past the 10,000-event row limit; an invalid range returns `rejected` with error `invalid_seq_range`.
+
 ### Path Filter
 
 - A diff may be limited to one part of the payload with a path filter: a JSON Pointer such as `/user/role`, where `*` matches any one segment (`/rows/*/amount`). An empty filter matches everything. A filter that is not empty and does not start with `/` is rejected.

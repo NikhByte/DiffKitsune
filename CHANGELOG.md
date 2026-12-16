@@ -7,6 +7,11 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- `--from-seq` and `--to-seq` on `diff` and `view`, and `from_seq` / `to_seq`
+  on the MCP `diff_session` tool, compare only one stretch of a long session.
+  The MCP tool reads just that range, so it can reach past its 10,000-event
+  row limit.
+
 - `diffkitsune doctor` checks the database, whether a server answers on the
   port, and the redaction and warning settings, and suggests a fix for each
   problem. It never writes anything.

@@ -18,6 +18,7 @@ from diffkitsune.diff import (
     resolve_pointer,
     validate_ignore,
     validate_path_filter,
+    validate_seq_range,
 )
 
 MAX_RESPONSE_BYTES = 262_144
@@ -112,27 +113,42 @@ def diff_session_tool(
     max_differences: int = DEFAULT_MAX_DIFFERENCES,
     path: str | None = None,
     ignore: list[str] | None = None,
+    from_seq: int | None = None,
+    to_seq: int | None = None,
 ) -> dict[str, Any]:
-    """The same adjacent-step diff as `diffkitsune diff`, bounded."""
+    """The same adjacent-step diff as `diffkitsune diff`, bounded.
+
+    With a seq range, only that range is read, so a range can reach past the
+    row limit of a very long session.
+    """
     rejected = _check_filters(path, ignore)
     if rejected:
         return rejected
+    try:
+        validate_seq_range(from_seq, to_seq)
+    except ValueError as error:
+        return {"status": "rejected", "error": "invalid_seq_range", "message": str(error)}
     ignore = ignore or []
     if not db_path.exists():
         return diff_session(session_id, [], path=path)
     try:
         events = storage.read_session_events(
-            db_path, session_id, limit=MAX_SESSION_EVENTS + 1, read_only=True
+            db_path, session_id, limit=MAX_SESSION_EVENTS + 1, read_only=True,
+            from_seq=from_seq, to_seq=to_seq,
         )
         omitted_events = 0
         if len(events) > MAX_SESSION_EVENTS:
             total = storage.count_session_events(db_path, session_id, read_only=True)
             events = events[:MAX_SESSION_EVENTS]
             omitted_events = total - MAX_SESSION_EVENTS
+        if not events and (from_seq is not None or to_seq is not None):
+            if storage.count_session_events(db_path, session_id, read_only=True):
+                return {"status": "insufficient_data", "session_id": session_id,
+                        "seq_range": [from_seq, to_seq]}
     except sqlite3.Error:
         return _unavailable()
 
-    result = diff_session(session_id, events, max_differences, path, ignore)
+    result = diff_session(session_id, events, max_differences, path, ignore, from_seq, to_seq)
     if omitted_events:
         result = {**result, "truncated": True, "omitted_events": omitted_events}
     if result["status"] == "changed":
@@ -242,9 +258,16 @@ def build_server(db_path: str | Path):
         return list_sessions_tool(db_path, limit, changed, step, name)
 
     @server.tool()
-    def diff_session(session_id: str, path: str | None = None, ignore: list[str] | None = None) -> dict[str, Any]:
-        """Show where a session's payload first changed (step, source file, path, before/after) and every later difference, ordered by seq. Optional path: a JSON Pointer such as /rows/*/amount to keep only changes at or under it (* matches any one segment). Optional ignore: JSON Pointers such as /created_at or /items/*/id to leave out of every payload before comparing."""
-        return diff_session_tool(db_path, session_id, path=path, ignore=ignore)
+    def diff_session(
+        session_id: str,
+        path: str | None = None,
+        ignore: list[str] | None = None,
+        from_seq: int | None = None,
+        to_seq: int | None = None,
+    ) -> dict[str, Any]:
+        """Show where a session's payload first changed (step, source file, path, before/after) and every later difference, ordered by seq. Optional path: a JSON Pointer such as /rows/*/amount to keep only changes at or under it (* matches any one segment). Optional ignore: JSON Pointers such as /created_at or /items/*/id to leave out of every payload before comparing. Optional from_seq and to_seq: compare only events in that inclusive seq range, useful for long sessions."""
+        return diff_session_tool(db_path, session_id, path=path, ignore=ignore,
+                                 from_seq=from_seq, to_seq=to_seq)
 
     @server.tool()
     def compare_sessions(

@@ -184,6 +184,13 @@ Only changes at or under that path are shown, and the first mutation is the
 first change to it. `view --path` and the MCP `diff_session` tool take the same
 filter.
 
+In a long session, look at one stretch with `--from-seq` and `--to-seq`
+(either end can be left open); only events inside the range are compared:
+
+```bash
+diffkitsune diff SESSION_ID --from-seq 4000 --to-seq 4100
+```
+
 To read what was stored, `show` lists a session's steps, and with a `seq` it
 prints that step's payload (or one value with `--path`):
 

@@ -68,6 +68,20 @@ def _ignore(text: str) -> str:
         raise argparse.ArgumentTypeError(str(error)) from None
 
 
+def _add_seq_range(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--from-seq", type=_bounded(0, 2**63 - 1), metavar="SEQ",
+                         help="compare only events from this seq on")
+    command.add_argument("--to-seq", type=_bounded(0, 2**63 - 1), metavar="SEQ",
+                         help="compare only events up to this seq")
+
+
+def _range_text(result: dict[str, Any]) -> str:
+    if "seq_range" not in result:
+        return ""
+    low, high = result["seq_range"]
+    return f"seq {0 if low is None else low}\u2013{'' if high is None else high}"
+
+
 def _add_ignore(command: argparse.ArgumentParser) -> None:
     command.add_argument("--ignore", type=_ignore, action="append", default=[], metavar="POINTER",
                          help=IGNORE_HELP)
@@ -157,6 +171,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     diff.add_argument("--path", type=_path_filter, help=PATH_HELP)
     _add_ignore(diff)
+    _add_seq_range(diff)
     diff.add_argument(
         "--verbose",
         action="store_true",
@@ -168,6 +183,7 @@ def build_parser() -> argparse.ArgumentParser:
     view.add_argument("--force", action="store_true", help="overwrite an existing file")
     view.add_argument("--path", type=_path_filter, help=PATH_HELP)
     _add_ignore(view)
+    _add_seq_range(view)
     view.add_argument("--against", metavar="SESSION_B",
                       help="write the compare page of SESSION_ID (A) against SESSION_B instead")
     view.add_argument(
@@ -481,6 +497,8 @@ def _print_diff(result: dict[str, Any], session_name: str | None, event_count: i
     gap_text = _count(len(gaps), "gap") if gaps else "no gaps"
     only = f" {style.dot} only {result['path_filter']}" if "path_filter" in result else ""
     ignoring = f" {style.dot} {_ignored(result)}" if result.get("ignored") else ""
+    if "seq_range" in result:
+        ignoring += f" {style.dot} {_range_text(result)}"
     if status == "no_changes":
         what = (f"nothing changed under {result['path_filter']}" if only
                 else "every step has the same payload")
@@ -607,7 +625,8 @@ def _write_view(args: argparse.Namespace, db_path, out: TextIO) -> int:
         target = Path(args.out or f"diffkitsune-{args.session_id}-vs-{args.against}.html")
         page = render_compare(result, events, b_events)
     else:
-        result = diff_session(args.session_id, events, args.max_differences, args.path, args.ignore)
+        result = diff_session(args.session_id, events, args.max_differences, args.path, args.ignore,
+                              args.from_seq, args.to_seq)
         if result["status"] == "not_found":
             print(f"not_found: no session with id {args.session_id}", file=out)
             return EXIT_NOT_FOUND
@@ -731,6 +750,11 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
     out = sys.stdout if out is None else out
     parser = build_parser()
     args = parser.parse_args(argv)
+    if (getattr(args, "from_seq", None) is not None and getattr(args, "to_seq", None) is not None
+            and args.from_seq > args.to_seq):
+        parser.error("from_seq must not be after to_seq")
+    if getattr(args, "against", None) is not None and (args.from_seq is not None or args.to_seq is not None):
+        parser.error("--from-seq and --to-seq do not apply to --against")
     if args.command == "prune":
         if not (args.session_ids or args.older_than or args.keep is not None):
             parser.error("prune needs SESSION_ID, --older-than or --keep")
@@ -789,7 +813,8 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
             return _import(args, db_path, out)
 
         events = storage.read_session_events(db_path, args.session_id) if db_path.exists() else []
-        result = diff_session(args.session_id, events, args.max_differences, args.path, args.ignore)
+        result = diff_session(args.session_id, events, args.max_differences, args.path, args.ignore,
+                              args.from_seq, args.to_seq)
         session_name = events[0]["session_name"] if events else None
         if args.json:
             _print_json(result, out)
