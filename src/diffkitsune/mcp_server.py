@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from diffkitsune import storage
-from diffkitsune.diff import DEFAULT_MAX_DIFFERENCES, diff_session, validate_path_filter
+from diffkitsune.diff import DEFAULT_MAX_DIFFERENCES, diff_session, validate_ignore, validate_path_filter
 
 MAX_RESPONSE_BYTES = 262_144
 MAX_SESSION_EVENTS = 10_000
@@ -20,6 +20,17 @@ MAX_SESSION_EVENTS = 10_000
 
 def _size(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False).encode("utf-8"))
+
+
+def _check_filters(path: str | None, ignore: list[str] | None) -> dict[str, Any] | None:
+    """A rejection for an invalid path filter or ignore pattern, else None."""
+    try:
+        if path is not None:
+            validate_path_filter(path)
+        validate_ignore(ignore or [])
+    except ValueError as error:
+        return {"status": "rejected", "error": "invalid_path", "message": str(error)}
+    return None
 
 
 def _unavailable() -> dict[str, Any]:
@@ -94,13 +105,13 @@ def diff_session_tool(
     session_id: str,
     max_differences: int = DEFAULT_MAX_DIFFERENCES,
     path: str | None = None,
+    ignore: list[str] | None = None,
 ) -> dict[str, Any]:
     """The same adjacent-step diff as `diffkitsune diff`, bounded."""
-    if path is not None:
-        try:
-            validate_path_filter(path)
-        except ValueError as error:
-            return {"status": "rejected", "error": "invalid_path", "message": str(error)}
+    rejected = _check_filters(path, ignore)
+    if rejected:
+        return rejected
+    ignore = ignore or []
     if not db_path.exists():
         return diff_session(session_id, [], path=path)
     try:
@@ -115,7 +126,7 @@ def diff_session_tool(
     except sqlite3.Error:
         return _unavailable()
 
-    result = diff_session(session_id, events, max_differences, path)
+    result = diff_session(session_id, events, max_differences, path, ignore)
     if omitted_events:
         result = {**result, "truncated": True, "omitted_events": omitted_events}
     if result["status"] == "changed":
@@ -125,16 +136,15 @@ def diff_session_tool(
 
 def compare_sessions_tool(
     db_path: Path, session_a: str, session_b: str, path: str | None = None,
-    max_differences: int = DEFAULT_MAX_DIFFERENCES,
+    max_differences: int = DEFAULT_MAX_DIFFERENCES, ignore: list[str] | None = None,
 ) -> dict[str, Any]:
     """Step-by-step comparison of two runs, bounded like diff_session."""
     from diffkitsune.compare import compare_sessions
 
-    if path is not None:
-        try:
-            validate_path_filter(path)
-        except ValueError as error:
-            return {"status": "rejected", "error": "invalid_path", "message": str(error)}
+    rejected = _check_filters(path, ignore)
+    if rejected:
+        return rejected
+    ignore = ignore or []
     if not db_path.exists():
         return compare_sessions(session_a, [], session_b, [])
     try:
@@ -144,7 +154,7 @@ def compare_sessions_tool(
         )
     except sqlite3.Error:
         return _unavailable()
-    result = compare_sessions(session_a, a_events, session_b, b_events, path, max_differences)
+    result = compare_sessions(session_a, a_events, session_b, b_events, path, max_differences, ignore)
     # Drop differences from the last pairs until the response fits, counting them as omitted.
     while _size(result) > MAX_RESPONSE_BYTES:
         pair = next((p for p in reversed(result["pairs"]) if p["differences"]), None)
@@ -176,14 +186,16 @@ def build_server(db_path: str | Path):
         return list_sessions_tool(db_path, limit, changed, step, name)
 
     @server.tool()
-    def diff_session(session_id: str, path: str | None = None) -> dict[str, Any]:
-        """Show where a session's payload first changed (step, source file, path, before/after) and every later difference, ordered by seq. Optional path: a JSON Pointer such as /rows/*/amount to keep only changes at or under it (* matches any one segment)."""
-        return diff_session_tool(db_path, session_id, path=path)
+    def diff_session(session_id: str, path: str | None = None, ignore: list[str] | None = None) -> dict[str, Any]:
+        """Show where a session's payload first changed (step, source file, path, before/after) and every later difference, ordered by seq. Optional path: a JSON Pointer such as /rows/*/amount to keep only changes at or under it (* matches any one segment). Optional ignore: JSON Pointers such as /created_at or /items/*/id to leave out of every payload before comparing."""
+        return diff_session_tool(db_path, session_id, path=path, ignore=ignore)
 
     @server.tool()
-    def compare_sessions(session_a: str, session_b: str, path: str | None = None) -> dict[str, Any]:
-        """Compare two runs of the same program step by step: steps are paired by name and occurrence, and the result names the first step where the payloads differ (a_value from session_a, b_value from session_b), every differing pair, and steps found in only one run. Optional path: a JSON Pointer filter such as /user/role (* matches any one segment)."""
-        return compare_sessions_tool(db_path, session_a, session_b, path)
+    def compare_sessions(
+        session_a: str, session_b: str, path: str | None = None, ignore: list[str] | None = None
+    ) -> dict[str, Any]:
+        """Compare two runs of the same program step by step: steps are paired by name and occurrence, and the result names the first step where the payloads differ (a_value from session_a, b_value from session_b), every differing pair, and steps found in only one run. Optional path: a JSON Pointer filter such as /user/role (* matches any one segment). Optional ignore: JSON Pointers such as /request_id or /items/*/ts to leave out of both payloads, for values that differ on every run."""
+        return compare_sessions_tool(db_path, session_a, session_b, path, ignore=ignore)
 
     return server
 

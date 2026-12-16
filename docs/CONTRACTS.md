@@ -89,6 +89,14 @@ These contracts define DiffKitsune 1.0. Every rule here is covered by the test s
 - The first mutation, ordering, truncation and gaps are computed from the kept differences only. The result carries `path_filter` with the filter as given.
 - When nothing matches, the result is `no_changes` with `path_filter` set.
 
+### Ignored Paths
+
+- `--ignore POINTER` (repeatable) on `diff`, `view` and `compare`, and the `ignore` list of the MCP `diff_session` and `compare_sessions` tools, leave parts of the payload out of the comparison. It is meant for values that change on every step or run, such as timestamps and request IDs.
+- Each pattern is a JSON Pointer below the root, where `*` matches any one key or array index. The empty pointer is rejected.
+- Before comparing, every matched object member is removed from both payloads. A pattern whose last segment matches an array item removes that item, and later items move up. A pattern that matches nothing has no effect.
+- Stored payloads are never changed; ignoring happens only while comparing.
+- A path filter, when given, applies to what remains. The first mutation, first divergence, ordering and truncation are computed after ignoring. The result carries `ignored` with the patterns as given, and the CLI summary line and HTML pages say `ignoring` followed by them.
+
 ### Expected First-Mutation Result
 
 ```json
@@ -336,9 +344,9 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 |---|---|
 | `diffkitsune up` | Start the local ingestion server |
 | `diffkitsune sessions [--changed POINTER] [--step STEP] [--name TEXT] [--scan N]` | List recent sessions, or find the ones that match |
-| `diffkitsune diff SESSION_ID [--verbose] [--path POINTER]` | Show deterministic adjacent-step differences |
-| `diffkitsune view SESSION_ID [--against SESSION_B] [--out PATH] [--force] [--path POINTER]` | Write a read-only HTML page of the diff, or of a compare |
-| `diffkitsune compare SESSION_A SESSION_B [--path POINTER] [--max N]` | Compare two runs step by step |
+| `diffkitsune diff SESSION_ID [--verbose] [--path POINTER] [--ignore POINTER ...]` | Show deterministic adjacent-step differences |
+| `diffkitsune view SESSION_ID [--against SESSION_B] [--out PATH] [--force] [--path POINTER] [--ignore POINTER ...]` | Write a read-only HTML page of the diff, or of a compare |
+| `diffkitsune compare SESSION_A SESSION_B [--path POINTER] [--ignore POINTER ...] [--max N]` | Compare two runs step by step |
 | `diffkitsune export SESSION_ID [--out PATH] [--force]` | Write one session to a JSON file |
 | `diffkitsune import FILE [--as SESSION_ID]` | Load a session from an exported file |
 | `diffkitsune prune [SESSION_ID ...] [--older-than AGE] [--keep N] [--dry-run]` | Delete whole sessions |
@@ -438,14 +446,14 @@ The MCP server exposes exactly three read-only tools:
 ### `diff_session`
 
 - Requires `session_id`.
-- Accepts an optional `path` filter with the same rules as `diffkitsune diff --path`; an invalid filter returns `rejected` with error `invalid_path`.
+- Accepts an optional `path` filter with the same rules as `diffkitsune diff --path`, and an optional `ignore` list with the rules of Ignored Paths; an invalid filter or pattern returns `rejected` with error `invalid_path`.
 - Computes the same adjacent-step diff as `diffkitsune diff`.
 - Returns the first mutation and bounded diff details.
 - It must not use an LLM or produce guessed root causes.
 
 ### `compare_sessions`
 
-- Requires `session_a` and `session_b`; accepts an optional `path` filter.
+- Requires `session_a` and `session_b`; accepts an optional `path` filter and `ignore` list, as `diff_session` does.
 - Computes the same comparison as `diffkitsune compare` and is bounded like `diff_session`: differences are dropped from the last pairs until the response fits in 256 KiB, with `truncated` and `omitted` set.
 
 ### MCP Safety Rules

@@ -7,6 +7,9 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- `--ignore POINTER` on `diff`, `view` and `compare` (and an `ignore` list on
+  the MCP diff and compare tools) leaves volatile fields such as timestamps
+  and request IDs out of the comparison. `*` matches any one segment.
 - `diffkitsune view A --against B` writes the compare result as the same kind
   of self-contained HTML page.
 - `diffkitsune export SESSION_ID` writes one session to a JSON file, and

@@ -15,6 +15,8 @@ from diffkitsune.diff import (
     diff_payloads,
     expand_arrays,
     path_matches,
+    strip_ignored,
+    validate_ignore,
     validate_path_filter,
 )
 
@@ -49,12 +51,17 @@ def compare_sessions(
     b_events: Iterable[Mapping[str, Any]],
     path: str | None = None,
     max_differences: int = DEFAULT_MAX_DIFFERENCES,
+    ignore: Iterable[str] = (),
 ) -> dict[str, Any]:
-    """Pair the two runs' steps and list how each pair's payloads differ."""
+    """Pair the two runs' steps and list how each pair's payloads differ.
+
+    Locations matched by `ignore` patterns are removed from both payloads first.
+    """
     if max_differences < 1:
         raise ValueError("max_differences must be at least 1")
     if path is not None:
         validate_path_filter(path)
+    ignore = validate_ignore(ignore)
     a_list = sorted(a_events, key=lambda event: event["seq"])
     b_list = sorted(b_events, key=lambda event: event["seq"])
     missing = [sid for sid, events in ((session_a, a_list), (session_b, b_list)) if not events]
@@ -66,7 +73,7 @@ def compare_sessions(
     first: dict[str, Any] | None = None
     shown = omitted = 0
     for a, b in pairs:
-        differences = diff_payloads(a["payload"], b["payload"])
+        differences = diff_payloads(strip_ignored(a["payload"], ignore), strip_ignored(b["payload"], ignore))
         if path is not None:
             differences = [item for difference in differences for item in expand_arrays(difference)
                            if path_matches(item["path"], path)]
@@ -102,4 +109,6 @@ def compare_sessions(
         result["first_divergence"] = first
     if path is not None:
         result["path_filter"] = path
+    if ignore:
+        result["ignored"] = ignore
     return result
