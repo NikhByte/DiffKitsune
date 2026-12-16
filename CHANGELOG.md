@@ -7,6 +7,10 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- `diffkitsune doctor` checks the database, whether a server answers on the
+  port, and the redaction and warning settings, and suggests a fix for each
+  problem. It never writes anything.
+
 - A fourth read-only MCP tool, `show_session`, lists a session's steps or
   returns the stored payload at one step (optionally one path inside it), so an
   agent can read the evidence behind a diff.

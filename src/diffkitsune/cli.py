@@ -221,6 +221,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     prune.add_argument("--dry-run", action="store_true", help="list what would be deleted, delete nothing")
 
+    doctor = commands.add_parser("doctor", help="check the database, the server and the settings")
+    doctor.add_argument("--port", type=_port, default=8420, help="server port to check (default: 8420)")
     commands.add_parser(
         "mcp", help="serve the read-only MCP tools over stdio (no HTTP server)"
     )
@@ -712,6 +714,19 @@ def _prune(args: argparse.Namespace, db_path, out: TextIO) -> int:
     return EXIT_OK
 
 
+def _doctor(args: argparse.Namespace, db_path, out: TextIO) -> int:
+    from diffkitsune.doctor import FAIL, header, run_checks
+
+    source = "--db" if args.db else ("DIFFKITSUNE_DB" if os.environ.get(storage.DB_ENV_VAR) else "default")
+    checks = run_checks(db_path, source, args.port, os.environ)
+    print(header(), file=out)
+    for check in checks:
+        print(f"{check['level']:<5} {check['name']:<10} {check['message']}", file=out)
+        if check["fix"]:
+            print(f"      {'':<10} \u2192 {check['fix']}", file=out)
+    return EXIT_ERROR if any(check["level"] == FAIL for check in checks) else EXIT_OK
+
+
 def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
     out = sys.stdout if out is None else out
     parser = build_parser()
@@ -722,6 +737,9 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
         if args.session_ids and (args.older_than or args.keep is not None):
             parser.error("prune takes SESSION_IDs or --older-than/--keep, not both")
     db_path = storage.resolve_db_path(args.db)
+
+    if args.command == "doctor":
+        return _doctor(args, db_path, out)
 
     if args.command == "up":
         from diffkitsune.server import run

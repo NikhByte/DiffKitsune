@@ -351,6 +351,7 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 | `diffkitsune export SESSION_ID [--out PATH] [--force]` | Write one session to a JSON file |
 | `diffkitsune import FILE [--as SESSION_ID]` | Load a session from an exported file |
 | `diffkitsune prune [SESSION_ID ...] [--older-than AGE] [--keep N] [--dry-run]` | Delete whole sessions |
+| `diffkitsune doctor [--port PORT]` | Check the database, the server and the settings |
 | `diffkitsune mcp` | Start the separate read-only MCP stdio process |
 
 - CLI query output comes from the same stored data and diff implementation used by MCP.
@@ -433,6 +434,16 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 - Stored payloads are already scrubbed, so the page never shows a value the database does not hold.
 - The page is a static file, not a web UI: DiffKitsune serves no pages.
 - `--against SESSION_B` writes the compare page instead: the same result as `diffkitsune compare SESSION_ID SESSION_B` (summary, first divergence, each differing step pair with its changes, both stored payloads folded under it, and steps only one run has). Its default path is `diffkitsune-SESSION_ID-vs-SESSION_B.html`, and every rule above about safety, overwriting, `--path`, `--max` and `not_found` applies to both sessions.
+
+## Doctor Contract
+
+`diffkitsune doctor [--port PORT]` checks the local setup and prints one line per check: a level (`ok`, `info`, `warn` or `fail`), the check's name and a message, followed by a `→` line with a fix when there is one.
+
+- `database`: the resolved path and where it came from (`--db`, `DIFFKITSUNE_DB` or `default`). A missing file is `info` and is not created. A file that opens read-only reports its session and event counts as `ok`. A file that is not a SQLite database, or cannot be read, is `fail`.
+- `server`: asks `GET /health` on `127.0.0.1:PORT` (default 8420) with a 0.5-second timeout and no proxy. A healthy DiffKitsune server is `ok`. Nothing listening, a `503`, or a program that does not answer like DiffKitsune is `warn` with a fix.
+- `redaction` and `warning` are `info`: the number of built-in keys, the extra keys from `DIFFKITSUNE_REDACT_KEYS`, and whether `DIFFKITSUNE_QUIET` turns the unreachable-server warning off.
+- The first line names the DiffKitsune and Python versions.
+- Doctor never writes to the database and never starts a server. It exits with code 1 when any check is `fail`, otherwise 0.
 
 ## MCP Contract
 

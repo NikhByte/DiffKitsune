@@ -316,7 +316,10 @@ latest event.
 | Extra keys to redact | `DIFFKITSUNE_REDACT_KEYS` | none |
 | Unreachable-server warning | `DIFFKITSUNE_QUIET=1` turns it off | on |
 
-`diffkitsune --version` prints the installed version.
+`diffkitsune --version` prints the installed version, and `diffkitsune doctor`
+checks the setup: which database is in use and whether it opens, whether a
+server answers on the port, and the redaction settings, with a fix for each
+problem it finds.
 
 ## What DiffKitsune Does Not Do
 
