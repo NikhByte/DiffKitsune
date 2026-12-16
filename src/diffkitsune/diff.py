@@ -167,6 +167,44 @@ def validate_path_filter(pattern: str) -> str:
     return pattern
 
 
+def validate_ignore(patterns: Iterable[str]) -> list[str]:
+    """Return ignore patterns as a list, or raise ValueError. The root is not allowed."""
+    patterns = list(patterns)
+    for pattern in patterns:
+        if not pattern.startswith("/"):
+            raise ValueError("ignore pattern must be a JSON Pointer below the root, such as /created_at")
+    return patterns
+
+
+def strip_ignored(value: Any, patterns: Iterable[str]) -> Any:
+    """A copy of `value` without the locations the ignore patterns name.
+
+    `*` matches any one key or array index. An object member is removed; an
+    array item named by a pattern's last segment is removed too, so later
+    items move up. The original value is never modified.
+    """
+    token_lists = [_pointer_tokens(pattern) for pattern in patterns]
+    return _strip(value, token_lists) if token_lists else value
+
+
+def _strip(value: Any, token_lists: list[list[str]]) -> Any:
+    if isinstance(value, dict):
+        items = [(key, escape_pointer_token(key), item) for key, item in value.items()]
+    elif isinstance(value, list):
+        items = [(index, str(index), item) for index, item in enumerate(value)]
+    else:
+        return value
+    kept = []
+    for key, token, item in items:
+        rests = [tokens[1:] for tokens in token_lists if tokens[0] in ("*", token)]
+        if any(not rest for rest in rests):
+            continue
+        kept.append((key, _strip(item, rests) if rests else item))
+    if isinstance(value, dict):
+        return dict(kept)
+    return [item for _, item in kept]
+
+
 def path_matches(path: str, pattern: str) -> bool:
     """True when a difference at `path` touches the filter `pattern`.
 
@@ -184,6 +222,7 @@ def diff_session(
     events: Iterable[Mapping[str, Any]],
     max_differences: int = DEFAULT_MAX_DIFFERENCES,
     path: str | None = None,
+    ignore: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Compare each event with the previous stored event of the session.
 
@@ -198,12 +237,15 @@ def diff_session(
     Missing seq numbers between stored events are listed in "gaps".
     With a path filter, changed arrays are split into items and only the
     differences that touch the filter are kept; the result says so in
-    "path_filter".
+    "path_filter". Locations matched by `ignore` patterns are removed from
+    every payload before comparing (see strip_ignored); the result lists
+    them in "ignored".
     """
     if max_differences < 1:
         raise ValueError("max_differences must be at least 1")
     if path is not None:
         validate_path_filter(path)
+    ignore = validate_ignore(ignore)
 
     ordered = sorted(events, key=lambda event: event["seq"])
     if not ordered:
@@ -218,7 +260,8 @@ def diff_session(
             raise ValueError(f"seq {current['seq']} appears more than once")
         if current["seq"] != previous["seq"] + 1:
             gaps.append({"after_seq": previous["seq"], "before_seq": current["seq"]})
-        for difference in diff_payloads(previous["payload"], current["payload"]):
+        before, after = (strip_ignored(event["payload"], ignore) for event in (previous, current))
+        for difference in diff_payloads(before, after):
             difference.update(
                 from_seq=previous["seq"],
                 to_seq=current["seq"],
@@ -235,7 +278,9 @@ def diff_session(
             if path_matches(item["path"], path)
         ]
         differences.sort(key=lambda difference: (difference["to_seq"], difference["path"]))
-    extra = {} if path is None else {"path_filter": path}
+    extra: dict[str, Any] = {} if path is None else {"path_filter": path}
+    if ignore:
+        extra["ignored"] = ignore
 
     if not differences:
         return {"status": NO_CHANGES, "session_id": session_id, "gaps": gaps, **extra}

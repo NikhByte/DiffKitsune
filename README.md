@@ -219,6 +219,14 @@ with the second `auth` step of the other), and the output names the first
 step where the payloads differ, every pair that differs, and steps that only
 one run has. `--path` limits the comparison to part of the payload.
 
+Two runs rarely match exactly: timestamps and request IDs differ every time.
+Leave them out with `--ignore`, once per field, so the first divergence is the
+one that matters (`diff` and `view` take it too):
+
+```bash
+diffkitsune compare GOOD BAD --ignore /request_id --ignore '/items/*/updated_at'
+```
+
 For a page you can open in a browser or attach to a bug report, add
 `--against` to `view`:
 

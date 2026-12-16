@@ -113,6 +113,8 @@ def render(result: dict[str, Any], events: list[dict[str, Any]]) -> str:
                 else "every step has the same payload")
         meta = (f"{_count(len(events), 'event')} · no_changes: {what} · "
                 f"{_count(len(gaps), 'gap') if gaps else 'no gaps'}")
+        if result.get("ignored"):
+            meta += f" · ignoring {', '.join(result['ignored'])}"
     else:
         groups = _changes(result["differences"])
         total = sum(len(changes) for changes in groups.values())
@@ -121,6 +123,8 @@ def render(result: dict[str, Any], events: list[dict[str, Any]]) -> str:
                 f"{_count(len(gaps), 'gap') if gaps else 'no gaps'}")
         if "path_filter" in result:
             meta += f" · only {result['path_filter']}"
+        if result.get("ignored"):
+            meta += f" · ignoring {', '.join(result['ignored'])}"
         first = _expand(result)
         first.sort(key=lambda change: (FIRST_MUTATION_RANK[change["kind"]], change["path"]))
         parts.append(
@@ -197,6 +201,8 @@ def render_compare(result: dict[str, Any], a_events: list[dict[str, Any]],
         summary.append(f"{len(result['only_in_b'])} only in B")
     if "path_filter" in result:
         summary.append(f"only {result['path_filter']}")
+    if result.get("ignored"):
+        summary.append(f"ignoring {', '.join(result['ignored'])}")
     if result["status"] == "same":
         summary.append("same: every paired step has the same payload")
 

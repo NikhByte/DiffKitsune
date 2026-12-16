@@ -19,6 +19,7 @@ from diffkitsune.diff import (
     TYPE_CHANGED,
     diff_session,
     expand_arrays,
+    validate_ignore,
     validate_path_filter,
 )
 from diffkitsune.validation import ValidationError, parse_body
@@ -53,6 +54,26 @@ def _bounded(low: int, high: int):
 
 
 PATH_HELP = "show only changes at or under this JSON Pointer; * matches any one segment"
+
+
+IGNORE_HELP = ("leave this JSON Pointer out of every payload before comparing; repeat for more; "
+               "* matches any one segment")
+
+
+def _ignore(text: str) -> str:
+    try:
+        return validate_ignore([text])[0]
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
+
+
+def _add_ignore(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--ignore", type=_ignore, action="append", default=[], metavar="POINTER",
+                         help=IGNORE_HELP)
+
+
+def _ignored(result: dict[str, Any]) -> str:
+    return f"ignoring {', '.join(result['ignored'])}" if result.get("ignored") else ""
 
 
 def _path_filter(text: str) -> str:
@@ -127,6 +148,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="most differences to list (default: 1000)",
     )
     diff.add_argument("--path", type=_path_filter, help=PATH_HELP)
+    _add_ignore(diff)
     diff.add_argument(
         "--verbose",
         action="store_true",
@@ -137,6 +159,7 @@ def build_parser() -> argparse.ArgumentParser:
     view.add_argument("--out", help="page path (default: diffkitsune-SESSION_ID.html)")
     view.add_argument("--force", action="store_true", help="overwrite an existing file")
     view.add_argument("--path", type=_path_filter, help=PATH_HELP)
+    _add_ignore(view)
     view.add_argument("--against", metavar="SESSION_B",
                       help="write the compare page of SESSION_ID (A) against SESSION_B instead")
     view.add_argument(
@@ -150,6 +173,7 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument("session_a", help="the run that behaved (A)")
     compare.add_argument("session_b", help="the run to check against it (B)")
     compare.add_argument("--path", type=_path_filter, help=PATH_HELP)
+    _add_ignore(compare)
     compare.add_argument(
         "--max",
         type=_bounded(1, 100_000),
@@ -314,7 +338,7 @@ def _compare(args: argparse.Namespace, db_path, out: TextIO) -> int:
 
     a_events, b_events = load(args.session_a), load(args.session_b)
     result = compare_sessions(args.session_a, a_events, args.session_b, b_events,
-                              args.path, args.max_differences)
+                              args.path, args.max_differences, args.ignore)
     if result["status"] == "not_found":
         print(f"not_found: no session with id {result['missing'][0]}", file=out)
         return EXIT_NOT_FOUND
@@ -335,6 +359,8 @@ def _print_compare(result: dict[str, Any], name_a: str, name_b: str, out: TextIO
         summary.append(f"{len(result['only_in_b'])} only in B")
     if "path_filter" in result:
         summary.append(f"only {result['path_filter']}")
+    if result.get("ignored"):
+        summary.append(_ignored(result))
     print(style(f" {style.dot} ".join(summary), "dim"), file=out)
 
     def where(pair: dict[str, Any]) -> str:
@@ -389,17 +415,18 @@ def _print_diff(result: dict[str, Any], session_name: str | None, event_count: i
     gaps = result.get("gaps", [])
     gap_text = _count(len(gaps), "gap") if gaps else "no gaps"
     only = f" {style.dot} only {result['path_filter']}" if "path_filter" in result else ""
+    ignoring = f" {style.dot} {_ignored(result)}" if result.get("ignored") else ""
     if status == "no_changes":
         what = (f"nothing changed under {result['path_filter']}" if only
                 else "every step has the same payload")
         print(style(f"{_count(event_count, 'event')} {style.dot} no_changes: {what} "
-                    f"{style.dot} {gap_text}", "dim"), file=out)
+                    f"{style.dot} {gap_text}{ignoring}", "dim"), file=out)
     else:
         groups = _changes(result["differences"])
         total = sum(len(changes) for changes in groups.values())
         print(style(f"{_count(event_count, 'event')} {style.dot} "
                     f"{_count(len(groups), 'step')} changed {style.dot} "
-                    f"{_count(total, 'change')} {style.dot} {gap_text}{only}", "dim"), file=out)
+                    f"{_count(total, 'change')} {style.dot} {gap_text}{only}{ignoring}", "dim"), file=out)
         width = max(len(change["path"]) for changes in groups.values() for change in changes)
         width = min(width, 40)
         first = _expand(result)
@@ -447,6 +474,8 @@ def _print_diff_verbose(result: dict[str, Any], session_name: str | None, out: T
         return
 
     print(label, file=out)
+    if result.get("ignored"):
+        print(_ignored(result), file=out)
     if status == "no_changes":
         if "path_filter" in result:
             print(f"no_changes: nothing changed under {result['path_filter']}", file=out)
@@ -506,14 +535,14 @@ def _write_view(args: argparse.Namespace, db_path, out: TextIO) -> int:
 
         b_events = load(args.against)
         result = compare_sessions(args.session_id, events, args.against, b_events,
-                                  args.path, args.max_differences)
+                                  args.path, args.max_differences, args.ignore)
         if result["status"] == "not_found":
             print(f"not_found: no session with id {result['missing'][0]}", file=out)
             return EXIT_NOT_FOUND
         target = Path(args.out or f"diffkitsune-{args.session_id}-vs-{args.against}.html")
         page = render_compare(result, events, b_events)
     else:
-        result = diff_session(args.session_id, events, args.max_differences, args.path)
+        result = diff_session(args.session_id, events, args.max_differences, args.path, args.ignore)
         if result["status"] == "not_found":
             print(f"not_found: no session with id {args.session_id}", file=out)
             return EXIT_NOT_FOUND
@@ -676,7 +705,7 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
             return _import(args, db_path, out)
 
         events = storage.read_session_events(db_path, args.session_id) if db_path.exists() else []
-        result = diff_session(args.session_id, events, args.max_differences, args.path)
+        result = diff_session(args.session_id, events, args.max_differences, args.path, args.ignore)
         session_name = events[0]["session_name"] if events else None
         if args.verbose:
             _print_diff_verbose(result, session_name, out)
