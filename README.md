@@ -266,8 +266,10 @@ secret or personal detail.
 
 ## MCP Tools
 
-`diffkitsune mcp` serves three read-only tools over stdio for an AI coding
-agent: `list_sessions`, `diff_session` and `compare_sessions`. It opens the database read-only, never
+`diffkitsune mcp` serves four read-only tools over stdio for an AI coding
+agent: `list_sessions`, `diff_session`, `compare_sessions` and `show_session`,
+which lists a session's steps or returns the redacted payload stored at one
+step (optionally one path inside it). It opens the database read-only, never
 starts the HTTP server, and keeps every response under 256 KiB. Register it in
 your MCP client with the command `diffkitsune mcp` (add `--db PATH` if you use a
 non-default database).

@@ -436,7 +436,7 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 
 ## MCP Contract
 
-The MCP server exposes exactly three read-only tools:
+The MCP server exposes exactly four read-only tools:
 
 ### `list_sessions`
 
@@ -458,6 +458,13 @@ The MCP server exposes exactly three read-only tools:
 
 - Requires `session_a` and `session_b`; accepts an optional `path` filter and `ignore` list, as `diff_session` does.
 - Computes the same comparison as `diffkitsune compare` and is bounded like `diff_session`: differences are dropped from the last pairs until the response fits in 256 KiB, with `truncated` and `omitted` set.
+
+### `show_session`
+
+- Requires `session_id`; accepts an optional `seq` and, with a `seq`, an optional exact JSON Pointer `path` (no wildcards).
+- Without `seq`, returns the session's name and its steps in `seq` order, each with `seq`, `step`, `source_file` and `created_at_utc`, cut to the row and byte limits with `truncated` and `omitted`.
+- With `seq`, returns the stored, already redacted payload at that step, or the value at `path` inside it. A value whose response would exceed 256 KiB is replaced by `null` with `value_omitted: true` and a message to ask for a smaller part with `path`.
+- An unknown session returns `not_found`; an unknown `seq` or a `path` that leads nowhere returns `not_found` with error `seq_not_found` or `path_not_found`. A negative or non-integer `seq` is `rejected` with `invalid_seq`; a `path` without a `seq` is `rejected` with `path_needs_seq`; a `path` that does not start with `/` is `rejected` with `invalid_path`.
 
 ### MCP Safety Rules
 

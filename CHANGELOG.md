@@ -7,6 +7,10 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- A fourth read-only MCP tool, `show_session`, lists a session's steps or
+  returns the stored payload at one step (optionally one path inside it), so an
+  agent can read the evidence behind a diff.
+
 - `diffkitsune show SESSION_ID [SEQ] [--path POINTER]` lists a session's steps
   or prints the payload stored at one.
 - `--json` on `diff` and `compare` prints the result as JSON for scripts.

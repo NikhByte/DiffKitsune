@@ -19,6 +19,7 @@ from diffkitsune.diff import (
     TYPE_CHANGED,
     diff_session,
     expand_arrays,
+    resolve_pointer,
     validate_ignore,
     validate_path_filter,
 )
@@ -368,17 +369,7 @@ def _print_json(result: dict[str, Any], out: TextIO) -> None:
 
 
 def _resolve(value: Any, pointer: str) -> tuple[bool, Any]:
-    """Follow an exact JSON Pointer; (False, None) when it leads nowhere."""
-    for raw in pointer.split("/")[1:] if pointer else []:
-        token = raw.replace("~1", "/").replace("~0", "~")
-        if isinstance(value, dict) and token in value:
-            value = value[token]
-        elif (isinstance(value, list) and token.isdigit() and (token == "0" or not token.startswith("0"))
-              and int(token) < len(value)):
-            value = value[int(token)]
-        else:
-            return False, None
-    return True, value
+    return resolve_pointer(value, pointer)
 
 
 def _show(args: argparse.Namespace, db_path, out: TextIO) -> int:

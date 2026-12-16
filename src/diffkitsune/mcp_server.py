@@ -1,4 +1,4 @@
-"""Read-only MCP server over stdio with exactly three tools.
+"""Read-only MCP server over stdio with exactly four tools.
 
 list_sessions and diff_session call the same storage and diff functions as
 the CLI. The database is opened with SQLite's mode=ro, every query has a row
@@ -12,7 +12,13 @@ from pathlib import Path
 from typing import Any
 
 from diffkitsune import storage
-from diffkitsune.diff import DEFAULT_MAX_DIFFERENCES, diff_session, validate_ignore, validate_path_filter
+from diffkitsune.diff import (
+    DEFAULT_MAX_DIFFERENCES,
+    diff_session,
+    resolve_pointer,
+    validate_ignore,
+    validate_path_filter,
+)
 
 MAX_RESPONSE_BYTES = 262_144
 MAX_SESSION_EVENTS = 10_000
@@ -168,6 +174,56 @@ def compare_sessions_tool(
     return result
 
 
+def show_session_tool(
+    db_path: Path, session_id: str, seq: int | None = None, path: str | None = None
+) -> dict[str, Any]:
+    """A session's steps, or the payload stored at one seq (optionally one path in it)."""
+    if seq is not None and (isinstance(seq, bool) or not isinstance(seq, int) or seq < 0):
+        return {"status": "rejected", "error": "invalid_seq", "message": "seq must be a whole number of 0 or more"}
+    if path is not None:
+        if seq is None:
+            return {"status": "rejected", "error": "path_needs_seq", "message": "path needs a seq"}
+        if path and not path.startswith("/"):
+            return {"status": "rejected", "error": "invalid_path",
+                    "message": "path must be empty or an exact JSON Pointer such as /user/role"}
+    not_found = {"status": "not_found", "session_id": session_id}
+    if not db_path.exists():
+        return not_found
+    try:
+        events = storage.read_session_events(db_path, session_id, limit=MAX_SESSION_EVENTS + 1,
+                                             read_only=True)
+    except sqlite3.Error:
+        return _unavailable()
+    if not events:
+        return not_found
+
+    if seq is None:
+        steps = [{key: event[key] for key in ("seq", "step", "source_file", "created_at_utc")}
+                 for event in events[:MAX_SESSION_EVENTS]]
+        response: dict[str, Any] = {"status": "ok", "session_id": session_id,
+                                    "session_name": events[0]["session_name"], "steps": steps,
+                                    "truncated": len(events) > MAX_SESSION_EVENTS}
+        if response["truncated"]:
+            response["omitted"] = 1  # at least one more; the row limit stops counting
+        while _size(response) > MAX_RESPONSE_BYTES and response["steps"]:
+            response["steps"].pop()
+            response.update(truncated=True, omitted=response.get("omitted", 0) + 1)
+        return response
+
+    event = next((event for event in events if event["seq"] == seq), None)
+    if event is None:
+        return {**not_found, "error": "seq_not_found", "message": f"the session has no seq {seq}"}
+    found, value = resolve_pointer(event["payload"], path or "")
+    if not found:
+        return {**not_found, "error": "path_not_found", "message": f"seq {seq} has nothing at {path}"}
+    response = {"status": "ok", "session_id": session_id, "seq": seq, "step": event["step"],
+                "source_file": event["source_file"], "path": path or "", "value": value}
+    if _size(response) > MAX_RESPONSE_BYTES:
+        response.update(value=None, value_omitted=True,
+                        message="the value is over 256 KiB; ask for a smaller part with path")
+    return response
+
+
 def build_server(db_path: str | Path):
     """Create the FastMCP server exposing exactly list_sessions, diff_session and compare_sessions."""
     from mcp.server.fastmcp import FastMCP
@@ -196,6 +252,11 @@ def build_server(db_path: str | Path):
     ) -> dict[str, Any]:
         """Compare two runs of the same program step by step: steps are paired by name and occurrence, and the result names the first step where the payloads differ (a_value from session_a, b_value from session_b), every differing pair, and steps found in only one run. Optional path: a JSON Pointer filter such as /user/role (* matches any one segment). Optional ignore: JSON Pointers such as /request_id or /items/*/ts to leave out of both payloads, for values that differ on every run."""
         return compare_sessions_tool(db_path, session_a, session_b, path, ignore=ignore)
+
+    @server.tool()
+    def show_session(session_id: str, seq: int | None = None, path: str | None = None) -> dict[str, Any]:
+        """Without seq: list a session's steps (seq, step, source file, time). With seq: return the payload stored at that step, already redacted; add path (an exact JSON Pointer such as /user/role) to return only that part."""
+        return show_session_tool(db_path, session_id, seq, path)
 
     return server
 

@@ -160,6 +160,20 @@ def _pointer_tokens(pointer: str) -> list[str]:
     return pointer.split("/")[1:] if pointer else []
 
 
+def resolve_pointer(value: Any, pointer: str) -> tuple[bool, Any]:
+    """Follow an exact JSON Pointer (no wildcards); (False, None) when it leads nowhere."""
+    for raw in pointer.split("/")[1:] if pointer else []:
+        token = raw.replace("~1", "/").replace("~0", "~")
+        if isinstance(value, dict) and token in value:
+            value = value[token]
+        elif (isinstance(value, list) and token.isdigit() and (token == "0" or not token.startswith("0"))
+              and int(token) < len(value)):
+            value = value[int(token)]
+        else:
+            return False, None
+    return True, value
+
+
 def validate_path_filter(pattern: str) -> str:
     """Return a path filter unchanged, or raise ValueError if it is not a JSON Pointer."""
     if pattern and not pattern.startswith("/"):
