@@ -450,7 +450,9 @@ def test_quiet_off_values_still_warn(capsys, monkeypatch, value: str) -> None:
 
 def test_reachable_server_never_warns(server: LiveServer, capsys, monkeypatch) -> None:
     monkeypatch.delenv("DIFFKITSUNE_QUIET", raising=False)
-    trace = trace_for(server)
+    # A generous timeout: on a slow CI runner the default 0.25 s can expire and
+    # rightly warn, which is not what this test is about.
+    trace = trace_for(server, timeout=5)
 
     trace.capture("start", {"a": 1})
     trace.capture("start", {"a": 1}, source_file="x.py")  # seq 1, stored
