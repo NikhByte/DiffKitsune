@@ -76,6 +76,12 @@ def _ignored(result: dict[str, Any]) -> str:
     return f"ignoring {', '.join(result['ignored'])}" if result.get("ignored") else ""
 
 
+def _exact_pointer(text: str) -> str:
+    if text and not text.startswith("/"):
+        raise argparse.ArgumentTypeError("must be a JSON Pointer such as /user/role")
+    return text
+
+
 def _path_filter(text: str) -> str:
     try:
         return validate_path_filter(text)
@@ -139,6 +145,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     diff = commands.add_parser("diff", help="show adjacent-step differences for a session")
+    diff.add_argument("--json", action="store_true", help="print the result as JSON")
     diff.add_argument("session_id")
     diff.add_argument(
         "--max",
@@ -170,6 +177,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="most differences to list (default: 1000)",
     )
     compare = commands.add_parser("compare", help="compare two runs step by step")
+    compare.add_argument("--json", action="store_true", help="print the result as JSON")
     compare.add_argument("session_a", help="the run that behaved (A)")
     compare.add_argument("session_b", help="the run to check against it (B)")
     compare.add_argument("--path", type=_path_filter, help=PATH_HELP)
@@ -181,6 +189,12 @@ def build_parser() -> argparse.ArgumentParser:
         dest="max_differences",
         help="most differences to list (default: 1000)",
     )
+    show = commands.add_parser("show", help="list a session's steps, or print the payload stored at one")
+    show.add_argument("session_id")
+    show.add_argument("seq", nargs="?", type=_bounded(0, 2**63 - 1), help="the step's seq number")
+    show.add_argument("--path", metavar="POINTER", type=_exact_pointer,
+                      help="print only the value at this JSON Pointer (no *)")
+
     export = commands.add_parser("export", help="write one session to a JSON file")
     export.add_argument("session_id")
     export.add_argument(
@@ -339,10 +353,68 @@ def _compare(args: argparse.Namespace, db_path, out: TextIO) -> int:
     a_events, b_events = load(args.session_a), load(args.session_b)
     result = compare_sessions(args.session_a, a_events, args.session_b, b_events,
                               args.path, args.max_differences, args.ignore)
+    if args.json:
+        _print_json(result, out)
+        return EXIT_NOT_FOUND if result["status"] == "not_found" else EXIT_OK
     if result["status"] == "not_found":
         print(f"not_found: no session with id {result['missing'][0]}", file=out)
         return EXIT_NOT_FOUND
     _print_compare(result, a_events[0]["session_name"], b_events[0]["session_name"], out)
+    return EXIT_OK
+
+
+def _print_json(result: dict[str, Any], out: TextIO) -> None:
+    print(json.dumps(result, ensure_ascii=False, indent=2), file=out)
+
+
+def _resolve(value: Any, pointer: str) -> tuple[bool, Any]:
+    """Follow an exact JSON Pointer; (False, None) when it leads nowhere."""
+    for raw in pointer.split("/")[1:] if pointer else []:
+        token = raw.replace("~1", "/").replace("~0", "~")
+        if isinstance(value, dict) and token in value:
+            value = value[token]
+        elif (isinstance(value, list) and token.isdigit() and (token == "0" or not token.startswith("0"))
+              and int(token) < len(value)):
+            value = value[int(token)]
+        else:
+            return False, None
+    return True, value
+
+
+def _show(args: argparse.Namespace, db_path, out: TextIO) -> int:
+    events = (storage.read_session_events(db_path, args.session_id, read_only=True)
+              if db_path.exists() else [])
+    if not events:
+        print(f"not_found: no session with id {args.session_id}", file=out)
+        return EXIT_NOT_FOUND
+    if args.seq is None:
+        if args.path is not None:
+            print("error: --path needs a SEQ", file=out)
+            return EXIT_ERROR
+        style = _Style(out)
+        print(f"{style(events[0]['session_name'], 'bold')}  {style(args.session_id, 'dim')}", file=out)
+        step_width = max(len("STEP"), *(len(event["step"]) for event in events))
+        seq_width = max(len("SEQ"), *(len(str(event["seq"])) for event in events))
+        print(f"{'SEQ':>{seq_width}}  {'STEP':<{step_width}}  {'CREATED (UTC)':<24}  FILE", file=out)
+        for event in events:
+            print(f"{event['seq']:>{seq_width}}  {event['step']:<{step_width}}  "
+                  f"{event['created_at_utc']:<24}  {event['source_file'] or '(unknown file)'}", file=out)
+        return EXIT_OK
+    event = next((event for event in events if event["seq"] == args.seq), None)
+    if event is None:
+        print(f"not_found: session {args.session_id} has no seq {args.seq}", file=out)
+        return EXIT_NOT_FOUND
+    found, value = _resolve(event["payload"], args.path or "")
+    if not found:
+        print(f"not_found: seq {args.seq} has nothing at {args.path}", file=out)
+        return EXIT_NOT_FOUND
+    style = _Style(out)
+    parts = [f"seq {event['seq']}", event["step"], event["source_file"] or "(unknown file)"]
+    if args.path:
+        parts.append(args.path)
+    print(style(f"{event['session_name']}  {args.session_id}  " + f" {style.dot} ".join(parts), "dim"),
+          file=out)
+    print(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True), file=out)
     return EXIT_OK
 
 
@@ -698,6 +770,9 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
         if args.command == "prune":
             return _prune(args, db_path, out)
 
+        if args.command == "show":
+            return _show(args, db_path, out)
+
         if args.command == "export":
             return _export(args, db_path, out)
 
@@ -707,7 +782,9 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
         events = storage.read_session_events(db_path, args.session_id) if db_path.exists() else []
         result = diff_session(args.session_id, events, args.max_differences, args.path, args.ignore)
         session_name = events[0]["session_name"] if events else None
-        if args.verbose:
+        if args.json:
+            _print_json(result, out)
+        elif args.verbose:
             _print_diff_verbose(result, session_name, out)
         else:
             _print_diff(result, session_name, len(events), out)
