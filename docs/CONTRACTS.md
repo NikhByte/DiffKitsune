@@ -344,9 +344,10 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 |---|---|
 | `diffkitsune up` | Start the local ingestion server |
 | `diffkitsune sessions [--changed POINTER] [--step STEP] [--name TEXT] [--scan N]` | List recent sessions, or find the ones that match |
-| `diffkitsune diff SESSION_ID [--verbose] [--path POINTER] [--ignore POINTER ...]` | Show deterministic adjacent-step differences |
+| `diffkitsune diff SESSION_ID [--verbose \| --json] [--path POINTER] [--ignore POINTER ...]` | Show deterministic adjacent-step differences |
 | `diffkitsune view SESSION_ID [--against SESSION_B] [--out PATH] [--force] [--path POINTER] [--ignore POINTER ...]` | Write a read-only HTML page of the diff, or of a compare |
-| `diffkitsune compare SESSION_A SESSION_B [--path POINTER] [--ignore POINTER ...] [--max N]` | Compare two runs step by step |
+| `diffkitsune compare SESSION_A SESSION_B [--json] [--path POINTER] [--ignore POINTER ...] [--max N]` | Compare two runs step by step |
+| `diffkitsune show SESSION_ID [SEQ] [--path POINTER]` | List a session's steps, or print the payload stored at one |
 | `diffkitsune export SESSION_ID [--out PATH] [--force]` | Write one session to a JSON file |
 | `diffkitsune import FILE [--as SESSION_ID]` | Load a session from an exported file |
 | `diffkitsune prune [SESSION_ID ...] [--older-than AGE] [--keep N] [--dry-run]` | Delete whole sessions |
@@ -359,8 +360,10 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 - Invalid arguments return a non-zero exit code.
 - Human-readable output is the default: a one-line summary, the first mutation, then each changed step with only the fields (and array items) that changed.
 - `diffkitsune diff SESSION_ID --verbose` lists every difference with complete before and after values.
+- `--json` on `diff` and `compare` prints the result object as indented JSON instead: the same object the MCP `diff_session` and `compare_sessions` tools return, without their response-size bound. A `not_found` result is printed the same way and exits with code 1.
+- `diffkitsune show SESSION_ID` lists each stored event's `seq`, step, creation time and source file. With `SEQ` it prints one header line and then that event's stored payload as indented JSON with sorted keys; `--path` prints only the value at an exact JSON Pointer (no `*`). An unknown session, `seq` or pointer is `not_found` with exit code 1. The database is opened read-only.
 - Output is coloured only when written to a terminal, and never when `NO_COLOR` is set.
-- Export formats other than the `view` HTML page and the `export` JSON document, interactive interfaces, color themes, search commands, and live tailing are unsupported.
+- Export formats other than the `view` HTML page, the `export` JSON document and `--json` results, interactive interfaces, color themes, search commands, and live tailing are unsupported.
 - Starting `diffkitsune mcp` must not start the HTTP server.
 - Server log messages must never be written into the MCP stdio protocol stream.
 

@@ -7,6 +7,9 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- `diffkitsune show SESSION_ID [SEQ] [--path POINTER]` lists a session's steps
+  or prints the payload stored at one.
+- `--json` on `diff` and `compare` prints the result as JSON for scripts.
 - `--ignore POINTER` on `diff`, `view` and `compare` (and an `ignore` list on
   the MCP diff and compare tools) leaves volatile fields such as timestamps
   and request IDs out of the comparison. `*` matches any one segment.

@@ -184,6 +184,17 @@ Only changes at or under that path are shown, and the first mutation is the
 first change to it. `view --path` and the MCP `diff_session` tool take the same
 filter.
 
+To read what was stored, `show` lists a session's steps, and with a `seq` it
+prints that step's payload (or one value with `--path`):
+
+```bash
+diffkitsune show SESSION_ID            # seq, step, time and file of every event
+diffkitsune show SESSION_ID 2 --path /user/role
+```
+
+For scripts and CI, `diff --json` and `compare --json` print the full result as
+JSON, the same shape the MCP tools return.
+
 With many sessions, find the ones where something changed:
 
 ```bash
