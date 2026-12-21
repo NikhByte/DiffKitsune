@@ -157,13 +157,14 @@ stop_server
 
 # 12 MCP cannot modify the database
 H1=$(sha256sum "$DB" | cut -d' ' -f1); W1=$(cat "$DB-wal" 2>/dev/null | sha256sum | cut -d' ' -f1)
-"$PY" - <<EOF > /dev/null
-import anyio
+MCP12=$("$PY" - <<EOF
+import os, anyio
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 async def main():
     params = StdioServerParameters(command="$DK", args=["--db", "$DB", "mcp"])
-    async with stdio_client(params) as (r, w):
+    # The server logs a warning for each unknown tool called below; keep it out of the report.
+    async with stdio_client(params, errlog=open(os.devnull, "w")) as (r, w):
         async with ClientSession(r, w) as c:
             await c.initialize()
             names = [t.name for t in (await c.list_tools()).tools]
@@ -173,11 +174,13 @@ async def main():
             for bad in ("insert_event", "run_sql", "execute", "shell"):
                 try:
                     reply = await c.call_tool(bad, {})
-                    assert reply.isError
                 except Exception:
-                    pass
+                    continue  # refused outright: fine
+                assert reply.isError, bad
+    print("ok")
 anyio.run(main)
 EOF
+)
 H2=$(sha256sum "$DB" | cut -d' ' -f1); W2=$(cat "$DB-wal" 2>/dev/null | sha256sum | cut -d' ' -f1)
 RO=$("$PY" -c "
 import sqlite3
@@ -188,7 +191,8 @@ try:
 except sqlite3.OperationalError as e:
     print('readonly')")
 check "12. MCP tools leave the DB and WAL bytes unchanged; only the four read tools exist; read-only mode refuses writes" \
-  "$([ "$H1" = "$H2" ] && [ "$W1" = "$W2" ] && [ "$RO" = readonly ] && echo 1)" "db $H1/$H2 wal $W1/$W2 $RO"
+  "$([ "$MCP12" = ok ] && [ "$H1" = "$H2" ] && [ "$W1" = "$W2" ] && [ "$RO" = readonly ] && echo 1)" \
+  "tools ${MCP12:-failed} db $H1/$H2 wal $W1/$W2 $RO"
 
 # 13 five minutes
 ELAPSED=$((T1 - T0))
