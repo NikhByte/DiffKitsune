@@ -747,6 +747,17 @@ def _doctor(args: argparse.Namespace, db_path, out: TextIO) -> int:
 
 
 def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
+    try:
+        return _run(argv, out)
+    except BrokenPipeError:
+        # The reader went away, as with `diffkitsune diff ... | head`. Point
+        # stdout at /dev/null so the interpreter's final flush stays quiet.
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        return EXIT_OK
+
+
+def _run(argv: list[str] | None, out: TextIO | None) -> int:
     out = sys.stdout if out is None else out
     parser = build_parser()
     args = parser.parse_args(argv)
