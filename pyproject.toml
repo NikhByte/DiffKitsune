@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "diffkitsune"
-version = "0.4.0"
+version = "1.0.0"
 description = "Local Python snapshot debugger with deterministic diffs and read-only MCP tools"
 readme = "README.md"
 license = "MIT"
@@ -12,7 +12,7 @@ license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.15"
 keywords = ["debugging", "diff", "snapshot", "mcp", "sqlite"]
 classifiers = [
-  "Development Status :: 4 - Beta",
+  "Development Status :: 5 - Production/Stable",
   "Environment :: Console",
   "Intended Audience :: Developers",
   "Operating System :: POSIX :: Linux",

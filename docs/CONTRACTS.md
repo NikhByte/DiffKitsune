@@ -396,7 +396,7 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 {
   "format": "diffkitsune-session",
   "format_version": 1,
-  "exported_by": "diffkitsune 0.4.0",
+  "exported_by": "diffkitsune 1.0.0",
   "session_id": "sess_…",
   "session_name": "checkout",
   "events": [

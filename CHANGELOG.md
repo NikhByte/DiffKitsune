@@ -3,7 +3,7 @@
 All notable changes to DiffKitsune are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.0.0 - Unreleased
 
 ### Added
 

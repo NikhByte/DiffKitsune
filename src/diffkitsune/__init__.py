@@ -6,7 +6,7 @@ if TYPE_CHECKING:
     from diffkitsune.sdk import Trace
 
 __all__ = ["Trace"]
-__version__ = "0.4.0"
+__version__ = "1.0.0"
 
 
 def __getattr__(name: str) -> Any:
