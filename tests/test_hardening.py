@@ -126,6 +126,15 @@ def test_version_flag_prints_the_package_version() -> None:
 # Performance budgets (1,000 events of about 10 KB)
 
 
+def under_coverage() -> bool:
+    """True when coverage is measuring this run, by either of its two methods:
+    a trace function, or sys.monitoring (its default on Python 3.14)."""
+    if sys.gettrace() is not None:
+        return True
+    monitoring = getattr(sys, "monitoring", None)
+    return monitoring is not None and monitoring.get_tool(monitoring.COVERAGE_ID) is not None
+
+
 def test_performance_budgets(db: Path, tmp_path: Path) -> None:
     payload = {"items": [{"sku": f"sku_{i}", "qty": i, "note": "x" * 60} for i in range(100)],
                "user": {"id": 1, "role": "admin", "n": 0}}
@@ -148,11 +157,43 @@ def test_performance_budgets(db: Path, tmp_path: Path) -> None:
     view_seconds = time.monotonic() - started
 
     assert code == view_code == 0
-    # Coverage tracing slows Python down severalfold; keep the budgets meaningful under it.
-    slack = 4 if sys.gettrace() is not None else 1
+    # Coverage slows Python down severalfold; keep the budgets meaningful under it.
+    slack = 4 if under_coverage() else 1
     per_event, diff_seconds, view_seconds = (
         per_event / slack, diff_seconds / slack, view_seconds / slack
     )
     assert per_event < 0.010, f"capture took {per_event * 1000:.1f} ms per event"
     assert diff_seconds < 2.0, f"diff took {diff_seconds:.2f} s"
     assert view_seconds < 2.0, f"view took {view_seconds:.2f} s"
+
+
+def test_performance_budgets_for_compare_export_and_import(tmp_path: Path) -> None:
+    db = tmp_path / "runs.db"
+    storage.init_db(db)
+    payload = {"items": [{"sku": f"sku_{i}", "qty": i, "note": "x" * 60} for i in range(100)],
+               "user": {"id": 1, "role": "admin", "n": 0}}
+    for session_id, flip in (("run_a", None), ("run_b", 700)):
+        storage.insert_events(db, [
+            {"session_id": session_id, "session_name": "perf", "seq": n, "step": f"step{n % 10}",
+             "source_file": "app.py",
+             "payload": {**payload, "user": {"id": 1, "n": n, "role": "admin" if n != flip else None}}}
+            for n in range(1000)
+        ])
+
+    def timed(*argv: str) -> float:
+        started = time.monotonic()
+        code, _ = run(*argv)
+        assert code == 0, argv
+        return time.monotonic() - started
+
+    exported = tmp_path / "a.json"
+    seconds = {
+        "compare": timed("--db", str(db), "compare", "run_a", "run_b"),
+        "view --against": timed("--db", str(db), "view", "run_a", "--against", "run_b",
+                                "--out", str(tmp_path / "c.html")),
+        "export": timed("--db", str(db), "export", "run_a", "--out", str(exported)),
+        "import": timed("--db", str(tmp_path / "other.db"), "import", str(exported)),
+    }
+    slack = 4 if under_coverage() else 1
+    for name, value in seconds.items():
+        assert value / slack < 2.0, f"{name} took {value:.2f} s"

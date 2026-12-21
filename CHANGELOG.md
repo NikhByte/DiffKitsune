@@ -3,13 +3,68 @@
 All notable changes to DiffKitsune are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.0.0 - Unreleased
 
 ### Added
 
+- The project is released under the MIT licence (`LICENSE`).
+- Pushing a `v*` tag builds the package and publishes it to PyPI.
+- The database records its schema version (SQLite `user_version`, now 1),
+  and `diffkitsune doctor` shows it. A database written by a newer
+  DiffKitsune is refused with a clear error instead of being changed.
+
+- `--from-seq` and `--to-seq` on `diff` and `view`, and `from_seq` / `to_seq`
+  on the MCP `diff_session` tool, compare only one stretch of a long session.
+  The MCP tool reads just that range, so it can reach past its 10,000-event
+  row limit.
+
+- `diffkitsune doctor` checks the database, whether a server answers on the
+  port, and the redaction and warning settings, and suggests a fix for each
+  problem. It never writes anything.
+
+- A fourth read-only MCP tool, `show_session`, lists a session's steps or
+  returns the stored payload at one step (optionally one path inside it), so an
+  agent can read the evidence behind a diff.
+
+- `diffkitsune show SESSION_ID [SEQ] [--path POINTER]` lists a session's steps
+  or prints the payload stored at one.
+- `--json` on `diff` and `compare` prints the result as JSON for scripts.
+- `--ignore POINTER` on `diff`, `view` and `compare` (and an `ignore` list on
+  the MCP diff and compare tools) leaves volatile fields such as timestamps
+  and request IDs out of the comparison. `*` matches any one segment.
+- `diffkitsune view A --against B` writes the compare result as the same kind
+  of self-contained HTML page.
+- `diffkitsune export SESSION_ID` writes one session to a JSON file, and
+  `diffkitsune import FILE [--as ID]` loads it, all or nothing, scrubbing the
+  payloads again.
+- `diffkitsune prune` deletes whole sessions by ID, by age (`--older-than 7d`)
+  or beyond the newest N (`--keep 20`), then gives the space back.
+  `--dry-run` shows what would go.
+- A pytest plugin: the `diffkitsune_trace` fixture gives each test its own
+  session, and a failing test's report ends with the `diffkitsune diff`
+  command for it. `--diffkitsune-url` or the `diffkitsune_url` ini option
+  picks the server.
+- `@trace.step("name")` captures a function's return value after each call,
+  credited to the file that defines the function. Works on `async def`
+  functions too.
+- `diffkitsune compare GOOD BAD` pairs the steps of two runs by name and
+  occurrence and names the first step where their payloads differ. The MCP
+  server gains a third read-only tool, `compare_sessions`.
+
+- `diff --path`, `view --path` and the MCP `diff_session` `path` argument keep
+  only the changes at or under a JSON Pointer, with `*` for any one segment.
+- `diffkitsune sessions --changed POINTER --step STEP --name TEXT` finds the
+  sessions where something changed, with the first matching change on each
+  row. The MCP `list_sessions` tool takes the same filters.
+- `capture(..., source_file=func)` accepts a function, method, class, module or
+  callable object and records the file that defines it, so a loop that
+  captures after each stage credits the right file.
+- Four more examples: `examples/etl`, `examples/signup`, `examples/batch` and
+  `examples/shipping` (the step decorator and the pytest plugin).
 - `diffkitsune --version`.
 - Performance budgets for 1,000 events of about 10 KB: capture under 10 ms per
-  event, `diff` and `view` under 2 seconds.
+  event; `diff`, `view`, `compare`, `view --against`, `export` and `import`
+  under 2 seconds each.
 - Tests for Unicode and JSON Pointer characters end to end, eight concurrent
   writers, and corrupt databases.
 - Acceptance check 16: a built wheel installs in a clean virtual environment
@@ -17,10 +72,18 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Changed
 
+- The first mutation ranks a changed array by the items that changed in it.
+  A list that only lost an item no longer outranks a value that changed
+  elsewhere in the same step, so the headline shows the changed value.
+- Changed arrays are split by content when that needs fewer changes: a set or
+  list that gains one item shows as one addition instead of every later index
+  shifting. Fixed-shape arrays keep the index-by-index view.
 - `diffkitsune up` on a file that is not a SQLite database exits with a
   one-line error instead of a traceback.
 - The README is now a full user guide, and the contract describes 1.0 instead
   of the MVP.
+- Piping output into a reader that stops early, such as `head`, exits
+  quietly instead of printing a `BrokenPipeError` traceback.
 
 ## 0.4.0 - 2026-12-15
 

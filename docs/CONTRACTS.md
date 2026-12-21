@@ -70,16 +70,39 @@ These contracts define DiffKitsune 1.0. Every rule here is covered by the test s
 - `type_changed` is used when the JSON type changes, including a string becoming `null`.
 - Missing fields and fields containing `null` are different values.
 - Object fields are compared recursively.
-- Arrays are treated as complete values in diff results; DiffKitsune does not calculate individual array-item changes there. The default CLI view may split a changed array into the items that changed, for display only.
+- Arrays are treated as complete values in diff results; DiffKitsune does not calculate individual array-item changes there. The default CLI view may split a changed array into the items that changed, for display only: items are compared index by index, or aligned by content when that explains the change with fewer differences (an inserted item is then one addition, not a shift of every later index). Arrays longer than 2,000 items are always compared index by index.
 - Changed paths use JSON Pointer format, such as `/user/role`.
 - Diff results are sorted first by `seq`, then alphabetically by path, so repeated runs return identical output.
-- The first mutation comes from the earliest transition (by `seq`) that has differences. Within that transition a `changed` or `type_changed` value is chosen before a `removed` field, and a `removed` field before an `added` one; ties go to the alphabetically lowest path.
+- The first mutation comes from the earliest transition (by `seq`) that has differences. Within that transition a `changed` or `type_changed` value is chosen before a `removed` field, and a `removed` field before an `added` one; ties go to the alphabetically lowest path. A changed array is ranked by the items that changed in it, so an array that only lost an item counts as a removal.
 - Every difference includes `path`, `kind`, `before`, `after`, `before_present`, `after_present`, `from_seq`, `to_seq`, destination step, and destination source file.
 - Presence flags distinguish a missing field from a field whose JSON value is `null`. A missing side uses `null` as its placeholder value and has its presence flag set to `false`.
 - If a bounded result cannot contain every difference, it includes `truncated: true` and the number of omitted differences.
 - Sequence gaps are reported but DiffKitsune does not invent or reconstruct missing events.
 - A session with fewer than two stored events returns `insufficient_data`.
 - A session with multiple events but no differences returns `no_changes`.
+
+### Seq Range
+
+- A diff may be limited to an inclusive range of `seq` numbers with `from_seq` and `to_seq`; either end may be left open. Both must be whole numbers of 0 or more, and `from_seq` must not be after `to_seq`.
+- Only events inside the range are compared, so the first event in the range is the baseline and transitions across its edges are not reported. Gaps are reported only inside the range.
+- The result carries `seq_range` as `[from_seq, to_seq]`, with `null` for an open end. A range that holds fewer than two events of a known session returns `insufficient_data`.
+- `diffkitsune diff` and `view` take `--from-seq` and `--to-seq`; `view --against` does not. The MCP `diff_session` tool takes `from_seq` and `to_seq` and reads only that range from the database, so a range can reach past the 10,000-event row limit; an invalid range returns `rejected` with error `invalid_seq_range`.
+
+### Path Filter
+
+- A diff may be limited to one part of the payload with a path filter: a JSON Pointer such as `/user/role`, where `*` matches any one segment (`/rows/*/amount`). An empty filter matches everything. A filter that is not empty and does not start with `/` is rejected.
+- With a filter, changed arrays are split into the items that changed, the same way the default CLI view splits them, so the filter can reach inside them.
+- A difference is kept when its path lies at or under the filter, or when it changes a parent that contains the filtered path (for example, a whole object that was added).
+- The first mutation, ordering, truncation and gaps are computed from the kept differences only. The result carries `path_filter` with the filter as given.
+- When nothing matches, the result is `no_changes` with `path_filter` set.
+
+### Ignored Paths
+
+- `--ignore POINTER` (repeatable) on `diff`, `view` and `compare`, and the `ignore` list of the MCP `diff_session` and `compare_sessions` tools, leave parts of the payload out of the comparison. It is meant for values that change on every step or run, such as timestamps and request IDs.
+- Each pattern is a JSON Pointer below the root, where `*` matches any one key or array index. The empty pointer is rejected.
+- Before comparing, every matched object member is removed from both payloads. A pattern whose last segment matches an array item removes that item, and later items move up. A pattern that matches nothing has no effect.
+- Stored payloads are never changed; ignoring happens only while comparing.
+- A path filter, when given, applies to what remains. The first mutation, first divergence, ordering and truncation are computed after ignoring. The result carries `ignored` with the patterns as given, and the CLI summary line and HTML pages say `ignoring` followed by them.
 
 ### Expected First-Mutation Result
 
@@ -107,11 +130,20 @@ These contracts define DiffKitsune 1.0. Every rule here is covered by the test s
 - `Trace.capture(step, payload, source_file=None)` allocates the next sequence number before sending one snapshot.
 - The payload root must be a JSON object after the conversion described below.
 - If `source_file` is omitted, the SDK records the direct caller's Python filename.
+- `source_file` may also be a function, method, class, module, `functools.partial` or callable object; the SDK then records the file that defines it (for a callable object, the file that defines its class). If no file can be found, as for a built-in, the caller's filename is recorded instead.
+- `Trace.step(name=None)` is a decorator. After each call of the decorated function it captures the return value as one snapshot, with `name` as the step (the function's `__name__` when omitted; `@trace.step` without parentheses is the same) and the file that defines the function as `source_file`. A return value that converts to a JSON object is the payload; any other convertible value is captured as `{"return": value}`; a value that cannot be converted is not captured and uses no sequence number. The return value and any exception pass through unchanged, and nothing is captured when the function raises. Coroutine functions are awaited before the capture.
 - The SDK communicates only with the configured local DiffKitsune server.
 - Capture uses a short configurable timeout.
 - A DiffKitsune failure must never crash or freeze the developer's application.
 - Network errors and timeouts return an `unavailable` capture outcome instead of raising into the host application.
 - The SDK never modifies the caller's payload object. It builds a separate JSON value from it, using only the conversions below, and does not summarize the payload or ask an LLM to interpret it.
+
+### pytest Plugin
+
+- Installing DiffKitsune registers a pytest plugin. It changes nothing for tests that do not use its fixture.
+- The `diffkitsune_trace` fixture gives each test its own `Trace`, named after the test's node ID. A node ID over 100 characters keeps its last 99, after a leading `…`.
+- When a test that used the fixture fails in its call phase and at least one of its captures was stored (or was a duplicate), the failure report gains a `diffkitsune` section with the number of snapshots and the `diffkitsune diff SESSION_ID` command for that session.
+- The server URL comes from `--diffkitsune-url`, then the `diffkitsune_url` ini option, then the default `http://127.0.0.1:8420`. The URL rules of `Trace` apply.
 
 ### Payload Conversion
 
@@ -239,9 +271,10 @@ Stored value:
 - Events are read in ascending `seq` order.
 - DiffKitsune does not silently repair, reorder, or invent missing events.
 - Database migrations must be explicit and testable.
+- The schema version is stored in SQLite's `user_version`; this release writes version 1. Starting the server or importing marks a database with no recorded version (one made before 1.0, with the same schema) as version 1. A database with a higher version than DiffKitsune understands is refused with a one-line error and exit code 1, and is not changed.
 - The Day Zero schema is defined in `src/diffkitsune/migrations/001_create_events.sql`, shipped inside the package, and contains only the `events` table.
 - Each storage operation owns its SQLite connection; request threads never share one unsafe default connection.
-- Automatic retention and deletion are unsupported.
+- Automatic retention is unsupported; data is deleted only by `diffkitsune prune` (see Prune Contract).
 
 ## HTTP Ingestion Contract
 
@@ -318,21 +351,81 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 | Command | Purpose |
 |---|---|
 | `diffkitsune up` | Start the local ingestion server |
-| `diffkitsune sessions` | List recent sessions |
-| `diffkitsune diff SESSION_ID [--verbose]` | Show deterministic adjacent-step differences |
-| `diffkitsune view SESSION_ID [--out PATH] [--force]` | Write a read-only HTML page of the diff |
+| `diffkitsune sessions [--changed POINTER] [--step STEP] [--name TEXT] [--scan N]` | List recent sessions, or find the ones that match |
+| `diffkitsune diff SESSION_ID [--verbose \| --json] [--path POINTER] [--ignore POINTER ...]` | Show deterministic adjacent-step differences |
+| `diffkitsune view SESSION_ID [--against SESSION_B] [--out PATH] [--force] [--path POINTER] [--ignore POINTER ...]` | Write a read-only HTML page of the diff, or of a compare |
+| `diffkitsune compare SESSION_A SESSION_B [--json] [--path POINTER] [--ignore POINTER ...] [--max N]` | Compare two runs step by step |
+| `diffkitsune show SESSION_ID [SEQ] [--path POINTER]` | List a session's steps, or print the payload stored at one |
+| `diffkitsune export SESSION_ID [--out PATH] [--force]` | Write one session to a JSON file |
+| `diffkitsune import FILE [--as SESSION_ID]` | Load a session from an exported file |
+| `diffkitsune prune [SESSION_ID ...] [--older-than AGE] [--keep N] [--dry-run]` | Delete whole sessions |
+| `diffkitsune doctor [--port PORT]` | Check the database, the server and the settings |
 | `diffkitsune mcp` | Start the separate read-only MCP stdio process |
 
 - CLI query output comes from the same stored data and diff implementation used by MCP.
+- `sessions` filters search the `--scan` most recent sessions (default 1,000, at most 10,000), newest first, and list up to `--limit` matches. `--name` keeps sessions whose name contains the text, ignoring case. `--changed` keeps sessions with a change at or under a path filter (see Path Filter), and `--step` keeps sessions with a change at that step; given together, one change must satisfy both. Filtered by change, each row adds the step, path and values of its first matching change. When older sessions were not searched, the output says so.
 - `diffkitsune diff` must identify the first mutation before listing later changes.
 - Unknown session IDs return a clear `not_found` result and a non-zero exit code.
 - Invalid arguments return a non-zero exit code.
 - Human-readable output is the default: a one-line summary, the first mutation, then each changed step with only the fields (and array items) that changed.
 - `diffkitsune diff SESSION_ID --verbose` lists every difference with complete before and after values.
+- `--json` on `diff` and `compare` prints the result object as indented JSON instead: the same object the MCP `diff_session` and `compare_sessions` tools return, without their response-size bound. A `not_found` result is printed the same way and exits with code 1.
+- `diffkitsune show SESSION_ID` lists each stored event's `seq`, step, creation time and source file. With `SEQ` it prints one header line and then that event's stored payload as indented JSON with sorted keys; `--path` prints only the value at an exact JSON Pointer (no `*`). An unknown session, `seq` or pointer is `not_found` with exit code 1. The database is opened read-only.
 - Output is coloured only when written to a terminal, and never when `NO_COLOR` is set.
-- Export formats other than the `view` HTML page, interactive interfaces, color themes, search commands, and live tailing are unsupported.
+- Export formats other than the `view` HTML page, the `export` JSON document and `--json` results, interactive interfaces, color themes, search commands, and live tailing are unsupported.
 - Starting `diffkitsune mcp` must not start the HTTP server.
 - Server log messages must never be written into the MCP stdio protocol stream.
+
+## Compare Contract
+
+`diffkitsune compare SESSION_A SESSION_B [--path POINTER] [--max N]` compares two runs of the same program.
+
+- Events are paired by step name and occurrence: the k-th event named `auth` in A, by `seq`, is paired with the k-th event named `auth` in B. Pairs are listed in A's `seq` order.
+- Each pair's payloads are diffed with the diff rules above, A as `before` and B as `after`. A path filter applies as it does to `diff`.
+- The first divergence is the first pair with differences; within it, the difference is chosen as for the first mutation. It reports the step, both `seq` numbers and source files, the path, the kind, and both values with presence flags (`a_value`, `b_value`, `a_present`, `b_present`).
+- Events with no partner are listed as `only_in_a` or `only_in_b` with their `seq` and step.
+- The result status is `diverged`, `same` (every pair matches), or `not_found` with the `missing` session IDs. `not_found` exits with code 1.
+- At most `--max` differences are listed (default 1,000); `truncated` and `omitted` report the rest.
+- Both sessions are read with the database opened read-only.
+
+## Export and Import Contract
+
+`diffkitsune export SESSION_ID` writes one session as a JSON document so a run can be shared or moved to another machine; `diffkitsune import FILE` loads it.
+
+```json
+{
+  "format": "diffkitsune-session",
+  "format_version": 1,
+  "exported_by": "diffkitsune 1.0.0",
+  "session_id": "sess_…",
+  "session_name": "checkout",
+  "events": [
+    {"seq": 0, "step": "gateway_received", "session_name": "checkout", "source_file": "gateway.py",
+     "created_at_utc": "2026-12-15T10:00:00.000Z", "payload": {"user": {"role": "admin"}}}
+  ]
+}
+```
+
+- Export reads the database read-only. Events are in `seq` order and their payloads are the stored, already scrubbed values. The file is UTF-8 JSON with one top-level field per line and one event per line.
+- The file defaults to `diffkitsune-SESSION_ID.json` in the working directory; `--out -` writes to standard output. An existing file is not overwritten without `--force`. An unknown session is `not_found` with exit code 1.
+- Import reads a file, or standard input for `-`, as strict JSON (the same parser as the HTTP endpoint). `format` must be `diffkitsune-session` and `format_version` must be `1`.
+- Each event must have only the fields above. With the document's `session_id`, or the one given by `--as`, it must pass the Event Request Contract, including the 262,144-byte limit; `created_at_utc` must have the stored `YYYY-MM-DDTHH:MM:SS.mmmZ` form and is kept. A `seq` may appear once.
+- Imported payloads are scrubbed again with the built-in rules and `DIFFKITSUNE_REDACT_KEYS`.
+- Import is all or nothing, in one write transaction. Events already present with the same content count as duplicates. If an event with the same `session_id` and `seq` holds different content, nothing is imported, the clash is reported as `conflict`, and the exit code is 1; `--as` imports under another ID.
+- A malformed document imports nothing and exits with code 1, naming the first problem.
+
+## Prune Contract
+
+`diffkitsune prune` is the only command that deletes data. It always deletes whole sessions.
+
+- With session IDs, exactly those sessions are deleted. If any ID is unknown, nothing is deleted, the missing IDs are reported as `not_found`, and the exit code is 1.
+- Otherwise at least one rule is required, and a session is deleted only when it meets every rule given: `--older-than AGE` matches a session whose latest event is older than AGE (a positive whole number followed by `m`, `h`, `d` or `w`), and `--keep N` spares the N sessions with the most recent latest event. Session IDs cannot be combined with rules.
+- Selection and deletion happen in one write transaction.
+- After deleting, the WAL is checkpointed and the database is vacuumed so the space is returned.
+- `--dry-run` lists the sessions that match and deletes nothing.
+- The output lists the matching sessions like `sessions` does, then one summary line with the session and event counts.
+- Missing arguments or a malformed AGE are usage errors (exit code 2).
+- MCP tools stay read-only; pruning is a CLI-only operation.
 
 ## HTML View Contract
 
@@ -348,24 +441,49 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 - The page contains no scripts and loads nothing from the network or disk: styles are inline, and a Content Security Policy of `default-src 'none'; style-src 'unsafe-inline'` is set.
 - Stored payloads are already scrubbed, so the page never shows a value the database does not hold.
 - The page is a static file, not a web UI: DiffKitsune serves no pages.
+- `--against SESSION_B` writes the compare page instead: the same result as `diffkitsune compare SESSION_ID SESSION_B` (summary, first divergence, each differing step pair with its changes, both stored payloads folded under it, and steps only one run has). Its default path is `diffkitsune-SESSION_ID-vs-SESSION_B.html`, and every rule above about safety, overwriting, `--path`, `--max` and `not_found` applies to both sessions.
+
+## Doctor Contract
+
+`diffkitsune doctor [--port PORT]` checks the local setup and prints one line per check: a level (`ok`, `info`, `warn` or `fail`), the check's name and a message, followed by a `→` line with a fix when there is one.
+
+- `database`: the resolved path and where it came from (`--db`, `DIFFKITSUNE_DB` or `default`). A missing file is `info` and is not created. A file that opens read-only reports its session and event counts and its schema version as `ok`; a schema version newer than DiffKitsune understands is `fail`. A file that is not a SQLite database, or cannot be read, is `fail`.
+- `server`: asks `GET /health` on `127.0.0.1:PORT` (default 8420) with a 0.5-second timeout and no proxy. A healthy DiffKitsune server is `ok`. Nothing listening, a `503`, or a program that does not answer like DiffKitsune is `warn` with a fix.
+- `redaction` and `warning` are `info`: the number of built-in keys, the extra keys from `DIFFKITSUNE_REDACT_KEYS`, and whether `DIFFKITSUNE_QUIET` turns the unreachable-server warning off.
+- The first line names the DiffKitsune and Python versions.
+- Doctor never writes to the database and never starts a server. It exits with code 1 when any check is `fail`, otherwise 0.
 
 ## MCP Contract
 
-The MCP server exposes exactly two read-only tools:
+The MCP server exposes exactly four read-only tools:
 
 ### `list_sessions`
 
 - Returns recent sessions with their ID, name, event count, and latest event time.
 - Accepts a bounded `limit`.
+- Accepts optional `changed`, `step` and `name` filters with the same meaning as `diffkitsune sessions`; filtered rows carry a `match` object with `from_seq`, `to_seq`, `step`, `source_file`, `path`, `kind`, `before` and `after`. An invalid `changed` filter returns `rejected` with error `invalid_path`.
 - Default limit: `20`.
 - Maximum limit: `100`.
 
 ### `diff_session`
 
 - Requires `session_id`.
+- Accepts an optional `path` filter with the same rules as `diffkitsune diff --path`, and an optional `ignore` list with the rules of Ignored Paths; an invalid filter or pattern returns `rejected` with error `invalid_path`.
 - Computes the same adjacent-step diff as `diffkitsune diff`.
 - Returns the first mutation and bounded diff details.
 - It must not use an LLM or produce guessed root causes.
+
+### `compare_sessions`
+
+- Requires `session_a` and `session_b`; accepts an optional `path` filter and `ignore` list, as `diff_session` does.
+- Computes the same comparison as `diffkitsune compare` and is bounded like `diff_session`: differences are dropped from the last pairs until the response fits in 256 KiB, with `truncated` and `omitted` set.
+
+### `show_session`
+
+- Requires `session_id`; accepts an optional `seq` and, with a `seq`, an optional exact JSON Pointer `path` (no wildcards).
+- Without `seq`, returns the session's name and its steps in `seq` order, each with `seq`, `step`, `source_file` and `created_at_utc`, cut to the row and byte limits with `truncated` and `omitted`.
+- With `seq`, returns the stored, already redacted payload at that step, or the value at `path` inside it. A value whose response would exceed 256 KiB is replaced by `null` with `value_omitted: true` and a message to ask for a smaller part with `path`.
+- An unknown session returns `not_found`; an unknown `seq` or a `path` that leads nowhere returns `not_found` with error `seq_not_found` or `path_not_found`. A negative or non-integer `seq` is `rejected` with `invalid_seq`; a `path` without a `seq` is `rejected` with `path_needs_seq`; a `path` that does not start with `/` is `rejected` with `invalid_path`.
 
 ### MCP Safety Rules
 
@@ -419,6 +537,8 @@ Measured on localhost with 1,000 events of about 10 KB each in one session:
 | `Trace.capture` round trip, mean per event | Under 10 ms |
 | `diffkitsune diff SESSION_ID` | Under 2 seconds |
 | `diffkitsune view SESSION_ID` | Under 2 seconds |
+| `diffkitsune compare` and `view --against` on two such sessions | Under 2 seconds each |
+| `diffkitsune export` and `import` of one such session | Under 2 seconds each |
 
 - Eight threads capturing at once, into one shared `Trace` and their own, lose no events and never reuse a sequence number.
 

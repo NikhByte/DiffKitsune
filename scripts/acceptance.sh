@@ -49,7 +49,7 @@ EOF
 T1=$(date +%s)
 echo "== Session: $SESSION"
 echo
-echo "== The 13 checks"
+echo "== Checks"
 
 # 1 exactly three events
 check "1. Session has exactly three stored events" "$([ "$(rows)" = 3 ] && echo 1)" "rows=$(rows)"
@@ -103,14 +103,14 @@ import json, subprocess
 mcp = json.loads('''$MCP''')
 res = mcp["result"]
 cli = subprocess.run(["$DK","diff","--verbose","$SESSION"],capture_output=True,text=True,env={"NO_COLOR":"1","DIFFKITSUNE_DB":"$DB","PATH":""}).stdout
-ok = (mcp["tools"] == ["diff_session","list_sessions"]
+ok = (mcp["tools"] == ["compare_sessions","diff_session","list_sessions","show_session"]
       and f"step:    {res['step']}" in cli and res["step"] == "billing_failed"
       and res["source_file"].endswith("billing.py") and f"path:    {res['path']}" in cli
       and f"seq:     {res['from_seq']} -> {res['to_seq']}" in cli)
 print(1 if ok else 0)
 EOF
 )
-check "6. diff_session (MCP) returns the same first mutation as the CLI; exactly two tools" "$([ "$P6" = 1 ] && echo 1)"
+check "6. diff_session (MCP) returns the same first mutation as the CLI; exactly four read-only tools" "$([ "$P6" = 1 ] && echo 1)"
 
 # 7 identical event again -> no new row
 start_server
@@ -167,7 +167,7 @@ async def main():
         async with ClientSession(r, w) as c:
             await c.initialize()
             names = [t.name for t in (await c.list_tools()).tools]
-            assert names == ["diff_session", "list_sessions"] or sorted(names) == ["diff_session", "list_sessions"]
+            assert sorted(names) == ["compare_sessions", "diff_session", "list_sessions", "show_session"]
             await c.call_tool("list_sessions", {"limit": 100})
             await c.call_tool("diff_session", {"session_id": "$SESSION"})
             for bad in ("insert_event", "run_sql", "execute", "shell"):
@@ -187,7 +187,7 @@ try:
     c.execute('DELETE FROM events'); print('writable')
 except sqlite3.OperationalError as e:
     print('readonly')")
-check "12. MCP tools leave the DB and WAL bytes unchanged; only two read tools exist; read-only mode refuses writes" \
+check "12. MCP tools leave the DB and WAL bytes unchanged; only the four read tools exist; read-only mode refuses writes" \
   "$([ "$H1" = "$H2" ] && [ "$W1" = "$W2" ] && [ "$RO" = readonly ] && echo 1)" "db $H1/$H2 wal $W1/$W2 $RO"
 
 # 13 five minutes
@@ -266,6 +266,16 @@ WVER=$("$WDK" --version)
 ELAPSED16=$(( $(date +%s) - T2 ))
 check "16. A built wheel installs in a clean venv and finds the mutation (${ELAPSED16}s, $WVER)" \
   "$([ -n "$WHEEL" ] && echo "$WOUT" | grep -q 'billing_failed' && [ "$ELAPSED16" -lt 300 ] && echo 1)" "$WHEEL $WOUT"
+
+# 17 an exported session imports elsewhere and still names the same first mutation
+EXPORT="$WORK/export.json"; IDB="$WORK/imported.db"
+"$DK" export "$SESSION" --out "$EXPORT" > /dev/null
+"$DK" export "$SSESSION" --out "$WORK/secrets.json" > /dev/null
+"$DK" --db "$IDB" import "$EXPORT" > /dev/null
+IFIRST=$(NO_COLOR=1 "$DK" --db "$IDB" diff "$SESSION" | grep 'First mutation')
+EHITS=$(cat "$EXPORT" "$WORK/secrets.json" | grep -aFc -e 'fake-example-secret' -e "$JWT" -e "$AWS")
+check "17. An exported session imports into a fresh database with the same first mutation and no secret" \
+  "$([ "$IFIRST" = "$FIRST" ] && [ "$EHITS" = 0 ] && echo 1)" "$IFIRST / hits=$EHITS"
 
 echo
 echo "== Result: $PASS passed, $FAIL failed"

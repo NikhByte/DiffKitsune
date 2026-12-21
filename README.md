@@ -19,6 +19,12 @@ you do instead of guessing from terminal logs.
 DiffKitsune needs Python 3.12 or newer on Linux.
 
 ```bash
+python -m pip install diffkitsune
+```
+
+Or the latest development version from GitHub:
+
+```bash
 python -m pip install git+https://github.com/NikhByte/DiffKitsune.git
 ```
 
@@ -68,12 +74,72 @@ A three-file example that produces exactly this lives in
 python examples/checkout/gateway.py
 ```
 
+More examples, each with a bug to find:
+
+| Example | Shows |
+|---|---|
+| [`examples/etl`](examples/etl) | Following one field with `diff --path` |
+| [`examples/signup`](examples/signup) | `source_file=` naming the layer that did the work |
+| [`examples/batch`](examples/batch) | Finding one bad session among 40 with `sessions --changed` |
+| [`examples/shipping`](examples/shipping) | `@trace.step` on each stage, and the pytest plugin (`pytest examples/shipping`) |
+
 ## Capturing
 
 `Trace(name)` starts one session with a random ID. Each `capture(step, payload)`
 takes the next sequence number and records the calling file, so snapshots are
 ordered by `seq`, never by arrival time. Pass `source_file=` to name the file
-yourself.
+yourself, or pass the function that did the work and DiffKitsune records the
+file it is defined in. This helps when one loop captures after each stage:
+
+```python
+for layer in middleware.LAYERS:
+    request = layer(request)
+    trace.capture(layer.__name__, request, source_file=layer)  # middleware.py
+```
+
+To capture what a function returns, decorate it. Each call then records one
+snapshot, named after the step you give (or the function), credited to the file
+that defines the function:
+
+```python
+@trace.step("priced")
+def apply_discount(order: dict) -> dict:
+    ...
+
+@trace.step            # step name "load_order"
+def load_order(order_id: str) -> Order:
+    ...
+```
+
+A return value that is not a JSON object is recorded as `{"return": value}`.
+The function's result and exceptions are never changed, nothing is captured
+when it raises, and `async def` functions work too.
+
+### In pytest
+
+DiffKitsune ships a pytest plugin. Ask for the `diffkitsune_trace` fixture and
+each test gets its own session, named after the test. When the test fails,
+pytest prints the command to see what changed:
+
+```python
+def test_checkout(diffkitsune_trace):
+    order = load_order("ord_1001")
+    diffkitsune_trace.capture("loaded", order)
+    order = apply_discount(order)
+    diffkitsune_trace.capture("discounted", order)
+    assert order["total"] == 90
+```
+
+```text
+------------------------------ diffkitsune ------------------------------
+2 snapshots recorded. See what changed:
+  diffkitsune diff sess_…
+```
+
+Point it at another server with `--diffkitsune-url` or the `diffkitsune_url`
+ini option. Tests that do not use the fixture are not affected.
+
+### Results and errors
 
 `capture()` never raises into your program. It returns a result whose `status`
 is `stored`, `duplicate`, `conflict`, `rejected` or `unavailable`. If the
@@ -109,8 +175,48 @@ trace.capture("order_placed", Order("ord_1001", datetime.now()))
 `diffkitsune diff SESSION_ID` prints a summary line, the first mutation, and
 each step that changed with only the fields that changed (`~` changed, `+`
 added, `−` removed). Arrays show just the items that changed, such as
-`/board/4 " " → "X"`. Add `--verbose` for every difference with full before
+`/board/4 " " → "X"`; an item inserted into a list shows as one `+` line
+rather than shifting every later index. Add `--verbose` for every difference with full before
 and after values. Colour is used in a terminal unless `NO_COLOR` is set.
+
+When every step changes the data on purpose, follow just the field you care
+about with `--path`, a JSON Pointer where `*` matches any one segment:
+
+```bash
+diffkitsune diff SESSION_ID --path '/rows/*/amount'
+```
+
+Only changes at or under that path are shown, and the first mutation is the
+first change to it. `view --path` and the MCP `diff_session` tool take the same
+filter.
+
+In a long session, look at one stretch with `--from-seq` and `--to-seq`
+(either end can be left open); only events inside the range are compared:
+
+```bash
+diffkitsune diff SESSION_ID --from-seq 4000 --to-seq 4100
+```
+
+To read what was stored, `show` lists a session's steps, and with a `seq` it
+prints that step's payload (or one value with `--path`):
+
+```bash
+diffkitsune show SESSION_ID            # seq, step, time and file of every event
+diffkitsune show SESSION_ID 2 --path /user/role
+```
+
+For scripts and CI, `diff --json` and `compare --json` print the full result as
+JSON, the same shape the MCP tools return.
+
+With many sessions, find the ones where something changed:
+
+```bash
+diffkitsune sessions --changed /total --step discounted
+diffkitsune sessions --name "order ord_0"
+```
+
+Each match shows the step, path and values of its first matching change. The
+MCP `list_sessions` tool takes the same `changed`, `step` and `name` filters.
 
 To read or share a diff in a browser, write it as one HTML page:
 
@@ -123,6 +229,34 @@ The page is self-contained and static: no scripts, nothing loaded from the
 network, and every stored value shown as text. Under each changed step, the
 full stored payload opens on click. An existing file is kept unless you pass
 `--force`.
+
+## Comparing Two Runs
+
+When the same program works one time and fails the next, compare the runs:
+
+```bash
+diffkitsune compare GOOD_SESSION BAD_SESSION
+```
+
+Steps are paired by name and occurrence (the second `auth` step of one run
+with the second `auth` step of the other), and the output names the first
+step where the payloads differ, every pair that differs, and steps that only
+one run has. `--path` limits the comparison to part of the payload.
+
+Two runs rarely match exactly: timestamps and request IDs differ every time.
+Leave them out with `--ignore`, once per field, so the first divergence is the
+one that matters (`diff` and `view` take it too):
+
+```bash
+diffkitsune compare GOOD BAD --ignore /request_id --ignore '/items/*/updated_at'
+```
+
+For a page you can open in a browser or attach to a bug report, add
+`--against` to `view`:
+
+```bash
+diffkitsune view GOOD_SESSION --against BAD_SESSION   # diffkitsune-GOOD-vs-BAD.html
+```
 
 ## Redaction
 
@@ -145,11 +279,44 @@ secret or personal detail.
 
 ## MCP Tools
 
-`diffkitsune mcp` serves two read-only tools over stdio, `list_sessions` and
-`diff_session`, for an AI coding agent. It opens the database read-only, never
+`diffkitsune mcp` serves four read-only tools over stdio for an AI coding
+agent: `list_sessions`, `diff_session`, `compare_sessions` and `show_session`,
+which lists a session's steps or returns the redacted payload stored at one
+step (optionally one path inside it). It opens the database read-only, never
 starts the HTTP server, and keeps every response under 256 KiB. Register it in
 your MCP client with the command `diffkitsune mcp` (add `--db PATH` if you use a
 non-default database).
+
+## Sharing a Run
+
+`export` writes one session to a JSON file, with the payloads as stored, so
+secrets are already redacted. Someone else can `import` it and run `diff`,
+`view` or `compare` on their own machine:
+
+```console
+$ diffkitsune export sess_… --out failing-checkout.json
+$ diffkitsune import failing-checkout.json
+Imported 3 events into sess_…. See it with: diffkitsune diff sess_…
+```
+
+Importing the same file twice changes nothing. If that session ID already holds
+different events, nothing is imported; add `--as NEW_ID` to load it under
+another ID. Imported payloads are scrubbed again on the way in.
+
+## Cleaning Up
+
+Sessions stay in the database until you delete them. `prune` deletes whole
+sessions, by ID, by age, or everything but the newest few, and gives the space
+back. Add `--dry-run` first to see what would go:
+
+```console
+$ diffkitsune prune --older-than 7d --dry-run
+$ diffkitsune prune --older-than 7d --keep 20   # older than a week, and not among the newest 20
+$ diffkitsune prune sess_… sess_…
+```
+
+Ages are written as `30m`, `12h`, `7d` or `4w` and count from each session's
+latest event.
 
 ## Configuration
 
@@ -162,7 +329,10 @@ non-default database).
 | Extra keys to redact | `DIFFKITSUNE_REDACT_KEYS` | none |
 | Unreachable-server warning | `DIFFKITSUNE_QUIET=1` turns it off | on |
 
-`diffkitsune --version` prints the installed version.
+`diffkitsune --version` prints the installed version, and `diffkitsune doctor`
+checks the setup: which database is in use and whether it opens, whether a
+server answers on the port, and the redaction settings, with a fix for each
+problem it finds.
 
 ## What DiffKitsune Does Not Do
 
@@ -194,10 +364,9 @@ bash scripts/acceptance.sh
 ```
 
 GitHub Actions runs the tests on Python 3.12, 3.13 and 3.14, the acceptance
-script, and a package build check on every push to `main`.
+script, and a package build check on every push to `main`, `develop` and
+`feature/*` branches, and on every pull request.
 
-## Rule for AI-Assisted Development
+## License
 
-AI may generate implementation code, but a human must verify contract changes,
-security behaviour, database contents, CLI/MCP agreement, and the complete
-acceptance scenario before a release is considered working.
+DiffKitsune is released under the [MIT License](LICENSE).
