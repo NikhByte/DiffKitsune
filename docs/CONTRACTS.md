@@ -272,7 +272,7 @@ Stored value:
 - DiffKitsune does not silently repair, reorder, or invent missing events.
 - Database migrations must be explicit and testable.
 - The schema version is stored in SQLite's `user_version`; this release writes version 1. Starting the server or importing marks a database with no recorded version (one made before 1.0, with the same schema) as version 1. A database with a higher version than DiffKitsune understands is refused with a one-line error and exit code 1, and is not changed.
-- The Day Zero schema is defined in `src/diffkitsune/migrations/001_create_events.sql`, shipped inside the package, and contains only the `events` table.
+- The schema is defined in `src/diffkitsune/migrations/001_create_events.sql`, shipped inside the package, and contains only the `events` table.
 - Each storage operation owns its SQLite connection; request threads never share one unsafe default connection.
 - Automatic retention is unsupported; data is deleted only by `diffkitsune prune` (see Prune Contract).
 
@@ -363,6 +363,7 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 | `diffkitsune mcp` | Start the separate read-only MCP stdio process |
 
 - CLI query output comes from the same stored data and diff implementation used by MCP.
+- `diffkitsune up` on a port that is already in use exits with code 1 and one line on standard error that names the port and suggests `diffkitsune doctor` or `--port`.
 - `sessions` filters search the `--scan` most recent sessions (default 1,000, at most 10,000), newest first, and list up to `--limit` matches. `--name` keeps sessions whose name contains the text, ignoring case. `--changed` keeps sessions with a change at or under a path filter (see Path Filter), and `--step` keeps sessions with a change at that step; given together, one change must satisfy both. Filtered by change, each row adds the step, path and values of its first matching change. When older sessions were not searched, the output says so.
 - `diffkitsune diff` must identify the first mutation before listing later changes.
 - Unknown session IDs return a clear `not_found` result and a non-zero exit code.
@@ -511,6 +512,7 @@ The MCP server exposes exactly four read-only tools:
 
 - The server does not listen on public network interfaces by default.
 - Database resolution order is `--db` first, then `DIFFKITSUNE_DB`, then `~/.diffkitsune/diffkitsune.db`.
+- Only `up`, `import` and `prune` may create the database's folder; every other command only reads and opens the database read-only.
 - CLI arguments override environment variables, which override defaults.
 - Invalid configuration stops startup with a clear error.
 - There is no configuration file; settings come from arguments and environment variables.
@@ -571,19 +573,3 @@ The test passes only when:
 - [ ] A built wheel installs in a clean virtual environment and finds the mutation.
 
 `scripts/acceptance.sh` runs every check above and prints one PASS or FAIL line for each.
-
-## Day Zero Exit Checklist
-
-- [ ] Product boundary is written and understood.
-- [ ] Event request fields and limits are fixed.
-- [ ] Capture outcomes are fixed.
-- [ ] Diff behaviour is deterministic.
-- [ ] SDK failure behaviour is fixed.
-- [ ] Secret-scrubbing rules are fixed.
-- [ ] Persistence and duplicate behaviour are fixed.
-- [ ] HTTP response codes are fixed.
-- [ ] CLI commands are fixed.
-- [ ] MCP tools and read-only limits are fixed.
-- [ ] Unsupported features are explicitly listed.
-- [ ] The manual acceptance scenario is understandable without asking an AI to reinterpret it.
-- [ ] The contract document has no unclosed Markdown code fences.

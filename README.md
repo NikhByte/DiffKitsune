@@ -68,7 +68,8 @@ checkout  sess_9aafd54a2adc4dd9a371d32bebc9196e
 ```
 
 A three-file example that produces exactly this lives in
-[`examples/checkout`](examples/checkout):
+[`examples/checkout`](https://github.com/NikhByte/DiffKitsune/tree/main/examples/checkout). From a clone of the
+repository:
 
 ```bash
 python examples/checkout/gateway.py
@@ -78,10 +79,10 @@ More examples, each with a bug to find:
 
 | Example | Shows |
 |---|---|
-| [`examples/etl`](examples/etl) | Following one field with `diff --path` |
-| [`examples/signup`](examples/signup) | `source_file=` naming the layer that did the work |
-| [`examples/batch`](examples/batch) | Finding one bad session among 40 with `sessions --changed` |
-| [`examples/shipping`](examples/shipping) | `@trace.step` on each stage, and the pytest plugin (`pytest examples/shipping`) |
+| [`examples/etl`](https://github.com/NikhByte/DiffKitsune/tree/main/examples/etl) | Following one field with `diff --path` |
+| [`examples/signup`](https://github.com/NikhByte/DiffKitsune/tree/main/examples/signup) | `source_file=` naming the layer that did the work |
+| [`examples/batch`](https://github.com/NikhByte/DiffKitsune/tree/main/examples/batch) | Finding one bad session among 40 with `sessions --changed` |
+| [`examples/shipping`](https://github.com/NikhByte/DiffKitsune/tree/main/examples/shipping) | `@trace.step` on each stage, and the pytest plugin (`pytest examples/shipping`) |
 
 ## Capturing
 
@@ -342,8 +343,8 @@ background queues or replay, and no automatic retention. It runs on one
 machine, stores to SQLite, and compares adjacent snapshots of one session.
 
 The exact behaviour of every part is defined in
-[`docs/CONTRACTS.md`](docs/CONTRACTS.md), and the changes in each release are in
-[`CHANGELOG.md`](CHANGELOG.md).
+[`docs/CONTRACTS.md`](https://github.com/NikhByte/DiffKitsune/blob/main/docs/CONTRACTS.md), and the changes in each release are in
+[`CHANGELOG.md`](https://github.com/NikhByte/DiffKitsune/blob/main/CHANGELOG.md).
 
 ## Development
 
@@ -369,4 +370,4 @@ script, and a package build check on every push to `main`, `develop` and
 
 ## License
 
-DiffKitsune is released under the [MIT License](LICENSE).
+DiffKitsune is released under the [MIT License](https://github.com/NikhByte/DiffKitsune/blob/main/LICENSE).

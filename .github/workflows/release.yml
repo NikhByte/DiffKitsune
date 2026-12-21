@@ -5,7 +5,13 @@ on:
     tags: ["v*"]
 
 jobs:
+  # The full test workflow (tests on every Python, lint, acceptance, package
+  # check) must pass on the tagged commit before anything is built.
+  test:
+    uses: ./.github/workflows/test.yml
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

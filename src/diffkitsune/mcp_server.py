@@ -241,13 +241,17 @@ def show_session_tool(
 
 
 def build_server(db_path: str | Path):
-    """Create the FastMCP server exposing exactly list_sessions, diff_session and compare_sessions."""
+    """Create the FastMCP server exposing exactly the four read-only tools."""
     from mcp.server.fastmcp import FastMCP
+    from mcp.types import ToolAnnotations
 
     db_path = Path(db_path)
     server = FastMCP("diffkitsune", log_level="WARNING")
+    # Tell clients every tool only reads local data, so they can treat them as safe.
+    read_only = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True,
+                                openWorldHint=False)
 
-    @server.tool()
+    @server.tool(annotations=read_only)
     def list_sessions(
         limit: int = storage.DEFAULT_SESSION_LIMIT,
         changed: str | None = None,
@@ -257,7 +261,7 @@ def build_server(db_path: str | Path):
         """List recent DiffKitsune sessions: ID, name, event count and latest event time (limit 1-100, default 20). Optional filters: changed (a JSON Pointer such as /total, * matches any one segment) keeps sessions with a change there, step keeps sessions with a change at that step, name keeps sessions whose name contains the text. Filtered rows include the first matching change."""
         return list_sessions_tool(db_path, limit, changed, step, name)
 
-    @server.tool()
+    @server.tool(annotations=read_only)
     def diff_session(
         session_id: str,
         path: str | None = None,
@@ -269,14 +273,14 @@ def build_server(db_path: str | Path):
         return diff_session_tool(db_path, session_id, path=path, ignore=ignore,
                                  from_seq=from_seq, to_seq=to_seq)
 
-    @server.tool()
+    @server.tool(annotations=read_only)
     def compare_sessions(
         session_a: str, session_b: str, path: str | None = None, ignore: list[str] | None = None
     ) -> dict[str, Any]:
         """Compare two runs of the same program step by step: steps are paired by name and occurrence, and the result names the first step where the payloads differ (a_value from session_a, b_value from session_b), every differing pair, and steps found in only one run. Optional path: a JSON Pointer filter such as /user/role (* matches any one segment). Optional ignore: JSON Pointers such as /request_id or /items/*/ts to leave out of both payloads, for values that differ on every run."""
         return compare_sessions_tool(db_path, session_a, session_b, path, ignore=ignore)
 
-    @server.tool()
+    @server.tool(annotations=read_only)
     def show_session(session_id: str, seq: int | None = None, path: str | None = None) -> dict[str, Any]:
         """Without seq: list a session's steps (seq, step, source file, time). With seq: return the payload stored at that step, already redacted; add path (an exact JSON Pointer such as /user/role) to return only that part."""
         return show_session_tool(db_path, session_id, seq, path)

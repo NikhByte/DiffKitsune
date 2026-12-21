@@ -8,24 +8,21 @@ All notable changes to DiffKitsune are listed here. Versions follow
 ### Added
 
 - The project is released under the MIT licence (`LICENSE`).
-- Pushing a `v*` tag builds the package and publishes it to PyPI.
+- Pushing a `v*` tag runs the full test workflow and, once it passes, builds
+  the package and publishes it to PyPI.
 - The database records its schema version (SQLite `user_version`, now 1),
   and `diffkitsune doctor` shows it. A database written by a newer
   DiffKitsune is refused with a clear error instead of being changed.
-
 - `--from-seq` and `--to-seq` on `diff` and `view`, and `from_seq` / `to_seq`
   on the MCP `diff_session` tool, compare only one stretch of a long session.
   The MCP tool reads just that range, so it can reach past its 10,000-event
   row limit.
-
 - `diffkitsune doctor` checks the database, whether a server answers on the
   port, and the redaction and warning settings, and suggests a fix for each
   problem. It never writes anything.
-
 - A fourth read-only MCP tool, `show_session`, lists a session's steps or
   returns the stored payload at one step (optionally one path inside it), so an
   agent can read the evidence behind a diff.
-
 - `diffkitsune show SESSION_ID [SEQ] [--path POINTER]` lists a session's steps
   or prints the payload stored at one.
 - `--json` on `diff` and `compare` prints the result as JSON for scripts.
@@ -50,7 +47,6 @@ All notable changes to DiffKitsune are listed here. Versions follow
 - `diffkitsune compare GOOD BAD` pairs the steps of two runs by name and
   occurrence and names the first step where their payloads differ. The MCP
   server gains a third read-only tool, `compare_sessions`.
-
 - `diff --path`, `view --path` and the MCP `diff_session` `path` argument keep
   only the changes at or under a JSON Pointer, with `*` for any one segment.
 - `diffkitsune sessions --changed POINTER --step STEP --name TEXT` finds the
@@ -82,6 +78,17 @@ All notable changes to DiffKitsune are listed here. Versions follow
   one-line error instead of a traceback.
 - The README is now a full user guide, and the contract describes 1.0 instead
   of the MVP.
+- `diffkitsune up` on a port that is already taken exits with one line naming
+  the port and pointing to `diffkitsune doctor`, instead of uvicorn's startup
+  and shutdown log and an `[Errno 98]` message.
+- The four MCP tools declare themselves read-only, idempotent and local
+  (`readOnlyHint` and friends), so clients can tell they change nothing.
+- DiffKitsune now needs `mcp` 1.21.1 or newer and `uvicorn` 0.31.1 or newer.
+  Older `mcp` releases fail to import with current Pydantic, and `mcp` 1.21.1
+  itself needs that `uvicorn`. CI tests the oldest allowed versions.
+- Commands that only read (`sessions`, `diff`, `show`, `compare`, `export`,
+  `view`, `doctor`, `mcp`) no longer create `~/.diffkitsune/`, and `sessions`
+  and `diff` open the database read-only like the others.
 - Piping output into a reader that stops early, such as `head`, exits
   quietly instead of printing a `BrokenPipeError` traceback.
 

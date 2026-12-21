@@ -1,6 +1,8 @@
+import gc
 import json
 import sqlite3
 import threading
+import warnings
 from contextlib import closing
 from pathlib import Path
 
@@ -115,6 +117,19 @@ def test_every_new_connection_has_busy_timeout(db: Path) -> None:
         with closing(connect(db)) as connection:
             assert connection.execute("PRAGMA busy_timeout").fetchone() == (5000,)
 
+
+
+def test_connection_is_closed_when_setup_fails(tmp_path: Path) -> None:
+    # A file that is not a database fails on PRAGMA journal_mode; the
+    # connection must be closed, not left open for the garbage collector.
+    bad = tmp_path / "not-a.db"
+    bad.write_bytes(b"this is not a SQLite database" * 10)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", ResourceWarning)
+        with pytest.raises(sqlite3.DatabaseError):
+            connect(bad)
+        gc.collect()
+    assert not [w for w in caught if issubclass(w.category, ResourceWarning)]
 
 # Insert outcomes
 

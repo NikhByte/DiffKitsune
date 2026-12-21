@@ -5,8 +5,10 @@ streaming, before any JSON parsing. Responses and log lines never include
 request bodies or field values.
 """
 
+import errno
 import logging
 import os
+import socket
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -148,9 +150,42 @@ def create_app(db_path: str | Path, redact_keys: frozenset[str] | None = None) -
     return app
 
 
+class PortInUse(OSError):
+    """Another program, often a DiffKitsune server, already listens on the port."""
+
+    def __init__(self, port: int) -> None:
+        super().__init__(errno.EADDRINUSE, f"port {port} is already in use")
+        self.port = port
+
+
+def bind(host: str, port: int) -> socket.socket:
+    """Bind the listening socket, raising PortInUse when the port is taken."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind((host, port))
+    except OSError as error:
+        sock.close()
+        if error.errno == errno.EADDRINUSE:
+            raise PortInUse(port) from None
+        raise
+    return sock
+
+
 def run(db_path: str | Path, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> None:
-    """Serve the app with uvicorn until interrupted."""
+    """Serve the app with uvicorn until interrupted.
+
+    The socket is bound before uvicorn starts, so a taken port is one clear
+    PortInUse error instead of uvicorn's startup and shutdown log.
+    """
     import uvicorn
 
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    uvicorn.run(create_app(db_path), host=host, port=port)
+    app = create_app(db_path)
+    sock = bind(host, port)
+    try:
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+        # uvicorn does not announce sockets it was handed, so say where we listen.
+        logger.info("listening on http://%s:%d (press Ctrl+C to quit)", host, sock.getsockname()[1])
+        uvicorn.Server(uvicorn.Config(app, host=host, port=port)).run(sockets=[sock])
+    finally:
+        sock.close()

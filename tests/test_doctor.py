@@ -1,6 +1,7 @@
 import io
 import socket
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -98,7 +99,7 @@ def test_doctor_never_changes_the_database(db: Path) -> None:
     run_checks(db, "default", free_port(), env={})
 
     assert db.read_bytes() == before
-    with sqlite3.connect(db) as connection:
+    with closing(sqlite3.connect(db)) as connection:
         assert connection.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 3
 
 

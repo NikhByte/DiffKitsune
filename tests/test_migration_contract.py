@@ -1,19 +1,23 @@
 import sqlite3
+from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
+
+import pytest
 
 MIGRATION_PATH = (
     Path(__file__).parents[1] / "src" / "diffkitsune" / "migrations" / "001_create_events.sql"
 )
 
 
-def create_test_database(path: Path) -> sqlite3.Connection:
-    connection = sqlite3.connect(path)
-    connection.executescript(MIGRATION_PATH.read_text(encoding="utf-8"))
-    return connection
+@pytest.fixture
+def connection(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    with closing(sqlite3.connect(tmp_path / "diffkitsune.db")) as connection:
+        connection.executescript(MIGRATION_PATH.read_text(encoding="utf-8"))
+        yield connection
 
 
-def test_migration_creates_exactly_one_table(tmp_path: Path) -> None:
-    connection = create_test_database(tmp_path / "diffkitsune.db")
+def test_migration_creates_exactly_one_table(connection: sqlite3.Connection) -> None:
     tables = connection.execute(
         "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name"
     ).fetchall()
@@ -21,8 +25,7 @@ def test_migration_creates_exactly_one_table(tmp_path: Path) -> None:
     assert tables == [("events",)]
 
 
-def test_events_schema_matches_the_day_zero_contract(tmp_path: Path) -> None:
-    connection = create_test_database(tmp_path / "diffkitsune.db")
+def test_events_schema_matches_the_contract(connection: sqlite3.Connection) -> None:
     columns = {
         row[1]: {"type": row[2], "not_null": bool(row[3]), "pk_order": row[5]}
         for row in connection.execute("PRAGMA table_info(events)")
@@ -41,9 +44,8 @@ def test_events_schema_matches_the_day_zero_contract(tmp_path: Path) -> None:
 
 
 def test_migration_enables_wal_and_enforces_sequence_uniqueness(
-    tmp_path: Path,
+    connection: sqlite3.Connection,
 ) -> None:
-    connection = create_test_database(tmp_path / "diffkitsune.db")
     event = (
         "sess_1",
         "checkout",

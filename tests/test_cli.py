@@ -1,7 +1,10 @@
 import io
 import json
+import socket
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -221,6 +224,29 @@ def test_up_starts_the_server_on_localhost_with_resolved_db(
     assert calls == [(db, 9000), (db, 8420)]
 
 
+
+def test_up_on_a_taken_port_is_one_clear_error(db: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+        code = cli.main(["--db", str(db), "up", "--port", str(port)])
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert err.splitlines() == [
+        f"error: port {port} is already in use. Is DiffKitsune already running? "
+        f"Check with: diffkitsune doctor --port {port}, or pick another port with --port"
+    ]
+
+
+def test_bind_returns_a_bound_socket_on_a_free_port() -> None:
+    from diffkitsune.server import bind
+
+    with bind("127.0.0.1", 0) as sock:
+        assert sock.getsockname()[0] == "127.0.0.1"
+        assert sock.getsockname()[1] > 0
+
 # Invalid arguments
 
 
@@ -257,3 +283,42 @@ def test_module_entry_point_exit_code(db: Path) -> None:
     assert found.returncode == 0
     assert "First mutation" in found.stdout
     assert missing.returncode == 1
+
+
+# Read-only commands never write
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["sessions"],
+        ["sessions", "--name", "x"],
+        ["diff", "sess_x"],
+        ["show", "sess_x"],
+        ["compare", "sess_a", "sess_b"],
+        ["export", "sess_x"],
+        ["doctor", "--port", "1"],
+    ],
+)
+def test_read_only_commands_create_no_database_folder(
+    argv: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("DIFFKITSUNE_DB", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    cli.main(argv, out=io.StringIO())
+
+    assert not (tmp_path / ".diffkitsune").exists()
+
+
+def test_read_only_commands_leave_a_rollback_journal_database_alone(tmp_path: Path) -> None:
+    # A database that is not in WAL mode stays that way when it is only read.
+    db = tmp_path / "plain.db"
+    storage.init_db(db)
+    with closing(sqlite3.connect(db)) as connection:
+        connection.execute("PRAGMA journal_mode = DELETE")
+    for argv in (["sessions"], ["diff", "sess_x"]):
+        cli.main(["--db", str(db), *argv], out=io.StringIO())
+    with closing(sqlite3.connect(db)) as connection:
+        assert connection.execute("PRAGMA journal_mode").fetchone() == ("delete",)

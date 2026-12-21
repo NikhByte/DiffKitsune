@@ -24,12 +24,15 @@ classifiers = [
 ]
 dependencies = [
   "fastapi>=0.115,<1",
-  "mcp>=1.10,<2",
-  "uvicorn>=0.30,<1",
+  "mcp>=1.21.1,<2",
+  "uvicorn>=0.31.1,<1",
 ]
 
 [project.urls]
 Homepage = "https://github.com/NikhByte/DiffKitsune"
+Source = "https://github.com/NikhByte/DiffKitsune"
+Documentation = "https://github.com/NikhByte/DiffKitsune/blob/main/docs/CONTRACTS.md"
+Issues = "https://github.com/NikhByte/DiffKitsune/issues"
 Changelog = "https://github.com/NikhByte/DiffKitsune/blob/main/CHANGELOG.md"
 
 [project.scripts]

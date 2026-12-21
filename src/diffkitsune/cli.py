@@ -29,6 +29,7 @@ EXIT_OK = 0
 EXIT_NOT_FOUND = 1
 EXIT_ERROR = 1
 EXIT_USAGE = 2
+WRITING_COMMANDS = frozenset({"up", "import", "prune"})
 
 
 def _port(text: str) -> int:
@@ -774,16 +775,22 @@ def _run(argv: list[str] | None, out: TextIO | None) -> int:
             parser.error("prune needs SESSION_ID, --older-than or --keep")
         if args.session_ids and (args.older_than or args.keep is not None):
             parser.error("prune takes SESSION_IDs or --older-than/--keep, not both")
-    db_path = storage.resolve_db_path(args.db)
+    # Only the commands that write to the database may create its folder.
+    db_path = storage.resolve_db_path(args.db, create_parent=args.command in WRITING_COMMANDS)
 
     if args.command == "doctor":
         return _doctor(args, db_path, out)
 
     if args.command == "up":
-        from diffkitsune.server import run
+        from diffkitsune.server import PortInUse, run
 
         try:
             run(db_path, port=args.port)
+        except PortInUse:
+            print(f"error: port {args.port} is already in use. Is DiffKitsune already running? "
+                  f"Check with: diffkitsune doctor --port {args.port}, or pick another port with --port",
+                  file=sys.stderr)
+            return EXIT_ERROR
         except storage.SchemaTooNew as error:
             print(f"error: {error}", file=sys.stderr)
             return EXIT_ERROR
@@ -801,12 +808,13 @@ def _run(argv: list[str] | None, out: TextIO | None) -> int:
     try:
         if args.command == "sessions":
             if args.changed is None and args.step is None and args.name is None:
-                rows = storage.list_sessions(db_path, args.limit) if db_path.exists() else []
+                rows = storage.list_sessions(db_path, args.limit, read_only=True) if db_path.exists() else []
                 _print_sessions(rows, out)
                 return EXIT_OK
             from diffkitsune.search import find_sessions
 
-            found = (find_sessions(db_path, args.changed, args.step, args.name, args.limit, args.scan)
+            found = (find_sessions(db_path, args.changed, args.step, args.name, args.limit, args.scan,
+                                   read_only=True)
                      if db_path.exists() else {"sessions": [], "more_to_scan": False})
             _print_found(found, args.scan, out)
             return EXIT_OK
@@ -829,7 +837,8 @@ def _run(argv: list[str] | None, out: TextIO | None) -> int:
         if args.command == "import":
             return _import(args, db_path, out)
 
-        events = storage.read_session_events(db_path, args.session_id) if db_path.exists() else []
+        events = (storage.read_session_events(db_path, args.session_id, read_only=True)
+                  if db_path.exists() else [])
         result = diff_session(args.session_id, events, args.max_differences, args.path, args.ignore,
                               args.from_seq, args.to_seq)
         session_name = events[0]["session_name"] if events else None
