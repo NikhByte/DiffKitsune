@@ -96,6 +96,17 @@ def diff_payloads(before: Any, after: Any) -> list[dict[str, Any]]:
 MAX_ALIGNED_ITEMS = 2_000
 
 
+def first_mutation_key(difference: dict[str, Any]) -> tuple[int, str]:
+    """Sort key that picks the first mutation among one transition's differences.
+
+    A changed value comes before a removal, and a removal before an addition;
+    ties go to the lowest path. A changed array is ranked by the items that
+    changed in it, so an array that only lost an item counts as a removal and
+    does not outrank a value that changed elsewhere in the payload.
+    """
+    return min((FIRST_MUTATION_RANK[item["kind"]], item["path"]) for item in expand_arrays(difference))
+
+
 def expand_arrays(difference: dict[str, Any]) -> list[dict[str, Any]]:
     """Split a changed array into the items that changed.
 
@@ -326,7 +337,7 @@ def diff_session(
     earliest = differences[0]["to_seq"]
     first = min(
         (difference for difference in differences if difference["to_seq"] == earliest),
-        key=lambda difference: (FIRST_MUTATION_RANK[difference["kind"]], difference["path"]),
+        key=first_mutation_key,
     )
     return {
         "status": CHANGES_FOUND,

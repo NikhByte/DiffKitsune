@@ -66,6 +66,9 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Changed
 
+- The first mutation ranks a changed array by the items that changed in it.
+  A list that only lost an item no longer outranks a value that changed
+  elsewhere in the same step, so the headline shows the changed value.
 - Changed arrays are split by content when that needs fewer changes: a set or
   list that gains one item shows as one addition instead of every later index
   shifting. Fixed-shape arrays keep the index-by-index view.
