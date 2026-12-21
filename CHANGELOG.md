@@ -88,6 +88,9 @@ All notable changes to DiffKitsune are listed here. Versions follow
   and shutdown log and an `[Errno 98]` message.
 - The four MCP tools declare themselves read-only, idempotent and local
   (`readOnlyHint` and friends), so clients can tell they change nothing.
+- DiffKitsune now needs `mcp` 1.21.1 or newer and `uvicorn` 0.31.1 or newer.
+  Older `mcp` releases fail to import with current Pydantic, and `mcp` 1.21.1
+  itself needs that `uvicorn`. CI tests the oldest allowed versions.
 - Piping output into a reader that stops early, such as `head`, exits
   quietly instead of printing a `BrokenPipeError` traceback.
 

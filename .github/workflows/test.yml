@@ -21,6 +21,17 @@ jobs:
       - run: python -m pip install -e '.[dev]'
       - run: python -m pytest --cov=diffkitsune --cov-branch --cov-report=term-missing --cov-fail-under=95
 
+  lowest-dependencies:
+    # The oldest versions pyproject.toml allows; keep these in step with it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e '.[dev]' 'fastapi==0.115.0' 'mcp==1.21.1' 'uvicorn==0.31.1'
+      - run: python -m pytest
+
   lint:
     runs-on: ubuntu-latest
     steps:
