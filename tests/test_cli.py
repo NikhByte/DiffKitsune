@@ -1,5 +1,6 @@
 import io
 import json
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -220,6 +221,29 @@ def test_up_starts_the_server_on_localhost_with_resolved_db(
     assert run("--db", str(db), "up")[0] == 0
     assert calls == [(db, 9000), (db, 8420)]
 
+
+
+def test_up_on_a_taken_port_is_one_clear_error(db: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+        code = cli.main(["--db", str(db), "up", "--port", str(port)])
+
+    err = capsys.readouterr().err
+    assert code == 1
+    assert err.splitlines() == [
+        f"error: port {port} is already in use. Is DiffKitsune already running? "
+        f"Check with: diffkitsune doctor --port {port}, or pick another port with --port"
+    ]
+
+
+def test_bind_returns_a_bound_socket_on_a_free_port() -> None:
+    from diffkitsune.server import bind
+
+    with bind("127.0.0.1", 0) as sock:
+        assert sock.getsockname()[0] == "127.0.0.1"
+        assert sock.getsockname()[1] > 0
 
 # Invalid arguments
 

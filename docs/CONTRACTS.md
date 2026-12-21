@@ -363,6 +363,7 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 | `diffkitsune mcp` | Start the separate read-only MCP stdio process |
 
 - CLI query output comes from the same stored data and diff implementation used by MCP.
+- `diffkitsune up` on a port that is already in use exits with code 1 and one line on standard error that names the port and suggests `diffkitsune doctor` or `--port`.
 - `sessions` filters search the `--scan` most recent sessions (default 1,000, at most 10,000), newest first, and list up to `--limit` matches. `--name` keeps sessions whose name contains the text, ignoring case. `--changed` keeps sessions with a change at or under a path filter (see Path Filter), and `--step` keeps sessions with a change at that step; given together, one change must satisfy both. Filtered by change, each row adds the step, path and values of its first matching change. When older sessions were not searched, the output says so.
 - `diffkitsune diff` must identify the first mutation before listing later changes.
 - Unknown session IDs return a clear `not_found` result and a non-zero exit code.

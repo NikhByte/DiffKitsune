@@ -780,10 +780,15 @@ def _run(argv: list[str] | None, out: TextIO | None) -> int:
         return _doctor(args, db_path, out)
 
     if args.command == "up":
-        from diffkitsune.server import run
+        from diffkitsune.server import PortInUse, run
 
         try:
             run(db_path, port=args.port)
+        except PortInUse:
+            print(f"error: port {args.port} is already in use. Is DiffKitsune already running? "
+                  f"Check with: diffkitsune doctor --port {args.port}, or pick another port with --port",
+                  file=sys.stderr)
+            return EXIT_ERROR
         except storage.SchemaTooNew as error:
             print(f"error: {error}", file=sys.stderr)
             return EXIT_ERROR

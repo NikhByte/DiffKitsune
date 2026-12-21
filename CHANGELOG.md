@@ -83,6 +83,9 @@ All notable changes to DiffKitsune are listed here. Versions follow
   one-line error instead of a traceback.
 - The README is now a full user guide, and the contract describes 1.0 instead
   of the MVP.
+- `diffkitsune up` on a port that is already taken exits with one line naming
+  the port and pointing to `diffkitsune doctor`, instead of uvicorn's startup
+  and shutdown log and an `[Errno 98]` message.
 - Piping output into a reader that stops early, such as `head`, exits
   quietly instead of printing a `BrokenPipeError` traceback.
 
