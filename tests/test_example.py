@@ -23,7 +23,7 @@ def gateway(monkeypatch: pytest.MonkeyPatch):
 def test_example_pipeline_finds_the_billing_mutation(tmp_path: Path, gateway) -> None:
     db = tmp_path / "diffkitsune.db"
     with LiveServer(db) as server:
-        session_id = gateway.main(Trace("checkout", url=f"http://127.0.0.1:{server.port}"))
+        session_id = gateway.main(Trace("checkout", url=f"http://127.0.0.1:{server.port}", timeout=5))
 
     events = storage.read_session_events(db, session_id)
     result = diff_session(session_id, events)

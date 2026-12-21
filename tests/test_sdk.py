@@ -37,6 +37,9 @@ def server(db: Path):
 
 
 def trace_for(server: LiveServer, name: str = "checkout", **kwargs) -> Trace:
+    # A generous timeout: on a slow CI runner the default 0.25 s can expire and
+    # a capture the test expects to be stored comes back unavailable.
+    kwargs.setdefault("timeout", 5)
     return Trace(name, url=f"http://127.0.0.1:{server.port}", **kwargs)
 
 
@@ -121,7 +124,7 @@ def test_server_outcomes_come_back_as_statuses(server: LiveServer) -> None:
     trace.capture("start", {"a": 1}, source_file="a.py")
 
     # Replay the same seq with the same and with different content.
-    replay = Trace(trace.name, url=f"http://127.0.0.1:{server.port}")
+    replay = Trace(trace.name, url=f"http://127.0.0.1:{server.port}", timeout=5)
     replay.session_id = trace.session_id
 
     assert replay.capture("start", {"a": 1}, source_file="a.py")["status"] == "duplicate"

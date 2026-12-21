@@ -28,7 +28,7 @@ def capture(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(Path(__file__).parents[1])
     db = tmp_path / "d.db"
     with LiveServer(db) as server:
-        trace = Trace("src", url=f"http://127.0.0.1:{server.port}")
+        trace = Trace("src", url=f"http://127.0.0.1:{server.port}", timeout=5)
 
         def send(source) -> str:
             result = trace.capture("s", {"a": 1}, source_file=source)
