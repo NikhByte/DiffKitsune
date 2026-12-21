@@ -89,6 +89,8 @@ All notable changes to DiffKitsune are listed here. Versions follow
 - Commands that only read (`sessions`, `diff`, `show`, `compare`, `export`,
   `view`, `doctor`, `mcp`) no longer create `~/.diffkitsune/`, and `sessions`
   and `diff` open the database read-only like the others.
+- `requires-python` is now `>=3.12` with no upper bound, so pip on a newer
+  Python than CI covers still installs DiffKitsune instead of refusing.
 - Piping output into a reader that stops early, such as `head`, exits
   quietly instead of printing a `BrokenPipeError` traceback.
 
