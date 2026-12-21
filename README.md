@@ -360,8 +360,6 @@ bash scripts/acceptance.sh
 GitHub Actions runs the tests on Python 3.12, 3.13 and 3.14, the acceptance
 script, and a package build check on every push to `main`.
 
-## Rule for AI-Assisted Development
+## License
 
-AI may generate implementation code, but a human must verify contract changes,
-security behaviour, database contents, CLI/MCP agreement, and the complete
-acceptance scenario before a release is considered working.
+DiffKitsune is released under the [MIT License](LICENSE).

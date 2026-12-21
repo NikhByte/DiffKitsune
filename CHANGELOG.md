@@ -7,6 +7,7 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- The project is released under the MIT licence (`LICENSE`).
 - The database records its schema version (SQLite `user_version`, now 1),
   and `diffkitsune doctor` shows it. A database written by a newer
   DiffKitsune is refused with a clear error instead of being changed.
