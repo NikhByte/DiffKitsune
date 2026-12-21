@@ -8,7 +8,8 @@ All notable changes to DiffKitsune are listed here. Versions follow
 ### Added
 
 - The project is released under the MIT licence (`LICENSE`).
-- Pushing a `v*` tag builds the package and publishes it to PyPI.
+- Pushing a `v*` tag runs the full test workflow and, once it passes, builds
+  the package and publishes it to PyPI.
 - The database records its schema version (SQLite `user_version`, now 1),
   and `diffkitsune doctor` shows it. A database written by a newer
   DiffKitsune is refused with a clear error instead of being changed.
