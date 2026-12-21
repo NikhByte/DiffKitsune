@@ -9,6 +9,7 @@ pytest_plugins = ["pytester"]
 
 FAILING_TEST = """
 def test_checkout(diffkitsune_trace):
+    diffkitsune_trace.timeout = 5  # the 0.25 s default can expire on a slow CI runner
     diffkitsune_trace.capture("cart", {"total": 100})
     diffkitsune_trace.capture("discounted", {"total": 50})
     assert False, "total is wrong"
@@ -52,6 +53,7 @@ def test_passing_test_prints_nothing(pytester: pytest.Pytester, server) -> None:
     pytester.makepyfile(
         """
         def test_ok(diffkitsune_trace):
+            diffkitsune_trace.timeout = 5
             diffkitsune_trace.capture("only", {"a": 1})
         """
     )
@@ -79,6 +81,7 @@ def test_one_snapshot_is_singular(pytester: pytest.Pytester, server) -> None:
     pytester.makepyfile(
         """
         def test_one(diffkitsune_trace):
+            diffkitsune_trace.timeout = 5
             diffkitsune_trace.capture("only", {"a": 1})
             assert False
         """
@@ -94,6 +97,7 @@ def test_long_test_ids_keep_their_end(pytester: pytest.Pytester, server) -> None
 
         @pytest.mark.parametrize("case", ["y" * 70])
         def test_long(diffkitsune_trace, case):
+            diffkitsune_trace.timeout = 5
             diffkitsune_trace.capture("only", {"a": 1})
             assert False
         """
