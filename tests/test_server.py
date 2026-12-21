@@ -48,6 +48,12 @@ class LiveServer:
                 raise RuntimeError("server did not start")
             time.sleep(0.01)
         self.port = self.server.servers[0].sockets[0].getsockname()[1]
+        # The first request starts the worker threads and opens the database.
+        # Make it here, so a client with a short timeout (the SDK waits 0.25 s)
+        # never pays for it on a slow machine.
+        status, _, _ = self.request("GET", "/health")
+        if status != 200:
+            raise RuntimeError(f"server not healthy: {status}")
         return self
 
     def __exit__(self, *exc_info) -> None:
