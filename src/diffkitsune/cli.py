@@ -696,6 +696,9 @@ def _import(args: argparse.Namespace, db_path, out: TextIO) -> int:
     except TransferError as error:
         print(f"error: {args.file}: {error}; nothing imported", file=out)
         return EXIT_ERROR
+    except storage.SchemaTooNew as error:
+        print(f"error: {error}; nothing imported", file=sys.stderr)
+        return EXIT_ERROR
     session_id = result["session_id"]
     if result["status"] == "conflict":
         print(f"conflict: session {session_id} already has a different event at seq {result['seq']}; "
@@ -781,6 +784,9 @@ def _run(argv: list[str] | None, out: TextIO | None) -> int:
 
         try:
             run(db_path, port=args.port)
+        except storage.SchemaTooNew as error:
+            print(f"error: {error}", file=sys.stderr)
+            return EXIT_ERROR
         except sqlite3.Error as error:
             print(f"error: could not open the database: {type(error).__name__}", file=sys.stderr)
             return EXIT_ERROR

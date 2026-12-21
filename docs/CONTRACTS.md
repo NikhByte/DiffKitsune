@@ -271,6 +271,7 @@ Stored value:
 - Events are read in ascending `seq` order.
 - DiffKitsune does not silently repair, reorder, or invent missing events.
 - Database migrations must be explicit and testable.
+- The schema version is stored in SQLite's `user_version`; this release writes version 1. Starting the server or importing marks a database with no recorded version (one made before 1.0, with the same schema) as version 1. A database with a higher version than DiffKitsune understands is refused with a one-line error and exit code 1, and is not changed.
 - The Day Zero schema is defined in `src/diffkitsune/migrations/001_create_events.sql`, shipped inside the package, and contains only the `events` table.
 - Each storage operation owns its SQLite connection; request threads never share one unsafe default connection.
 - Automatic retention is unsupported; data is deleted only by `diffkitsune prune` (see Prune Contract).
@@ -446,7 +447,7 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 
 `diffkitsune doctor [--port PORT]` checks the local setup and prints one line per check: a level (`ok`, `info`, `warn` or `fail`), the check's name and a message, followed by a `→` line with a fix when there is one.
 
-- `database`: the resolved path and where it came from (`--db`, `DIFFKITSUNE_DB` or `default`). A missing file is `info` and is not created. A file that opens read-only reports its session and event counts as `ok`. A file that is not a SQLite database, or cannot be read, is `fail`.
+- `database`: the resolved path and where it came from (`--db`, `DIFFKITSUNE_DB` or `default`). A missing file is `info` and is not created. A file that opens read-only reports its session and event counts and its schema version as `ok`; a schema version newer than DiffKitsune understands is `fail`. A file that is not a SQLite database, or cannot be read, is `fail`.
 - `server`: asks `GET /health` on `127.0.0.1:PORT` (default 8420) with a 0.5-second timeout and no proxy. A healthy DiffKitsune server is `ok`. Nothing listening, a `503`, or a program that does not answer like DiffKitsune is `warn` with a fix.
 - `redaction` and `warning` are `info`: the number of built-in keys, the extra keys from `DIFFKITSUNE_REDACT_KEYS`, and whether `DIFFKITSUNE_QUIET` turns the unreachable-server warning off.
 - The first line names the DiffKitsune and Python versions.

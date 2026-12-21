@@ -7,6 +7,10 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- The database records its schema version (SQLite `user_version`, now 1),
+  and `diffkitsune doctor` shows it. A database written by a newer
+  DiffKitsune is refused with a clear error instead of being changed.
+
 - `--from-seq` and `--to-seq` on `diff` and `view`, and `from_seq` / `to_seq`
   on the MCP `diff_session` tool, compare only one stretch of a long session.
   The MCP tool reads just that range, so it can reach past its 10,000-event

@@ -22,6 +22,22 @@ BUSY_TIMEOUT_MS = 5000
 DEFAULT_SESSION_LIMIT = 20
 MAX_SESSION_LIMIT = 100
 MIGRATION = "001_create_events.sql"
+# Stored in SQLite's user_version. 0 means a database from before 1.0, which
+# has the same schema as version 1 and is marked as 1 the first time it opens.
+SCHEMA_VERSION = 1
+
+
+
+class SchemaTooNew(sqlite3.DatabaseError):
+    """The database was written by a newer DiffKitsune with a newer schema."""
+
+    def __init__(self, found: int) -> None:
+        super().__init__(
+            f"the database has schema version {found}, but this DiffKitsune "
+            f"understands up to {SCHEMA_VERSION}; upgrade DiffKitsune"
+        )
+        self.found = found
+
 
 STORED = "stored"
 DUPLICATE = "duplicate"
@@ -74,10 +90,24 @@ def migration_sql() -> str:
     )
 
 
+def schema_version(connection: sqlite3.Connection) -> int:
+    """The schema version recorded in the database (0 if never recorded)."""
+    return connection.execute("PRAGMA user_version").fetchone()[0]
+
+
 def init_db(path: str | Path) -> None:
-    """Apply the migration. Safe to run more than once."""
+    """Apply the migration and record the schema version. Safe to run more than once.
+
+    Raises SchemaTooNew, before changing anything, when a newer DiffKitsune
+    wrote the database.
+    """
     with closing(connect(path)) as connection:
+        found = schema_version(connection)
+        if found > SCHEMA_VERSION:
+            raise SchemaTooNew(found)
         connection.executescript(migration_sql())
+        if found < SCHEMA_VERSION:
+            connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
 
 def canonical_json(value: Any) -> str:
