@@ -19,6 +19,12 @@ you do instead of guessing from terminal logs.
 DiffKitsune needs Python 3.12 or newer on Linux.
 
 ```bash
+python -m pip install diffkitsune
+```
+
+Or the latest development version from GitHub:
+
+```bash
 python -m pip install git+https://github.com/NikhByte/DiffKitsune.git
 ```
 
@@ -358,10 +364,9 @@ bash scripts/acceptance.sh
 ```
 
 GitHub Actions runs the tests on Python 3.12, 3.13 and 3.14, the acceptance
-script, and a package build check on every push to `main`.
+script, and a package build check on every push to `main`, `develop` and
+`feature/*` branches, and on every pull request.
 
-## Rule for AI-Assisted Development
+## License
 
-AI may generate implementation code, but a human must verify contract changes,
-security behaviour, database contents, CLI/MCP agreement, and the complete
-acceptance scenario before a release is considered working.
+DiffKitsune is released under the [MIT License](LICENSE).

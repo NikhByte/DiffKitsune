@@ -3,9 +3,15 @@
 All notable changes to DiffKitsune are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.0.0 - Unreleased
 
 ### Added
+
+- The project is released under the MIT licence (`LICENSE`).
+- Pushing a `v*` tag builds the package and publishes it to PyPI.
+- The database records its schema version (SQLite `user_version`, now 1),
+  and `diffkitsune doctor` shows it. A database written by a newer
+  DiffKitsune is refused with a clear error instead of being changed.
 
 - `--from-seq` and `--to-seq` on `diff` and `view`, and `from_seq` / `to_seq`
   on the MCP `diff_session` tool, compare only one stretch of a long session.

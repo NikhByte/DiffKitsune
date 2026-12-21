@@ -35,6 +35,12 @@ def _database(db_path: Path, source: str) -> dict[str, Any]:
         return _check(INFO, "database", f"{where}: not created yet; `diffkitsune up` creates it")
     try:
         with closing(storage.connect(db_path, read_only=True)) as connection:
+            version = storage.schema_version(connection)
+            if version > storage.SCHEMA_VERSION:
+                return _check(FAIL, "database",
+                              f"{where} has schema version {version}, newer than this DiffKitsune "
+                              f"understands ({storage.SCHEMA_VERSION})",
+                              "upgrade DiffKitsune: python -m pip install --upgrade diffkitsune")
             sessions, events = connection.execute(
                 "SELECT COUNT(DISTINCT session_id), COUNT(*) FROM events"
             ).fetchone()
@@ -43,7 +49,10 @@ def _database(db_path: Path, source: str) -> dict[str, Any]:
                   else f"could not be read ({type(error).__name__})")
         return _check(FAIL, "database", f"{where} {reason}",
                       "move the file aside, or point --db or DIFFKITSUNE_DB at another file")
-    return _check(OK, "database", f"{where}: {_count(sessions, 'session')}, {_count(events, 'event')}")
+    schema = (f"schema {version}" if version else
+              f"schema not recorded yet (marked as {storage.SCHEMA_VERSION} when the server next starts)")
+    return _check(OK, "database",
+                  f"{where}: {_count(sessions, 'session')}, {_count(events, 'event')}, {schema}")
 
 
 def _server(port: int) -> dict[str, Any]:
