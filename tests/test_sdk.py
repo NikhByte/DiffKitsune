@@ -151,7 +151,11 @@ def test_non_object_payload_is_rejected_locally_without_using_a_seq(
     assert trace.capture("good", {})["seq"] == 0
 
 
-@pytest.mark.parametrize("payload", [{"when": object()}, {"x": float("nan")}])
+@pytest.mark.parametrize(
+    "payload",
+    [{"when": object()}, {"x": float("nan")}, {1: "a", "1": "b"}, {"n": {None: 1, "null": 2}},
+     {True: 1, "true": 2}],
+)
 def test_unserializable_payload_is_rejected_locally(server: LiveServer, payload) -> None:
     trace = trace_for(server)
 
@@ -160,6 +164,15 @@ def test_unserializable_payload_is_rejected_locally(server: LiveServer, payload)
     assert (result["status"], result["error"]) == ("rejected", "invalid_payload")
     assert trace.capture("good", {})["seq"] == 0
 
+
+
+def test_non_string_keys_are_stored_as_their_json_names(server: LiveServer, db: Path) -> None:
+    trace = trace_for(server)
+
+    assert trace.capture("keys", {7: "a", 2.5: "b", True: "c", None: "d"})["status"] == "stored"
+
+    (event,) = storage.read_session_events(db, trace.session_id)
+    assert event["payload"] == {"7": "a", "2.5": "b", "true": "c", "null": "d"}
 
 def test_payload_is_never_modified(server: LiveServer, db: Path) -> None:
     payload = load_cases()["acceptance_session"]["events"][0]["payload"]

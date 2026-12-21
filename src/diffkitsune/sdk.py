@@ -98,7 +98,11 @@ def _to_json(value: Any, path_ids: frozenset = frozenset()) -> Any:
         for key, item in value.items():
             if isinstance(key, enum.Enum) or not (key is None or isinstance(key, (str, int, float, bool))):
                 raise _Unsupported("object keys must be strings")
-            converted[key] = _to_json(item, inner)
+            # JSON keys are strings, so 1 and "1" would become the same key.
+            name = key if isinstance(key, str) else json.dumps(key)
+            if name in converted:
+                raise _Unsupported("two keys become the same JSON key")
+            converted[name] = _to_json(item, inner)
         return converted
     if isinstance(value, tuple) and hasattr(type(value), "_fields"):
         return {name: _to_json(item, inner) for name, item in zip(value._fields, value, strict=True)}
