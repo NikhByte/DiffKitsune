@@ -19,6 +19,12 @@ you do instead of guessing from terminal logs.
 DiffKitsune needs Python 3.12 or newer on Linux.
 
 ```bash
+python -m pip install diffkitsune
+```
+
+Or the latest development version from GitHub:
+
+```bash
 python -m pip install git+https://github.com/NikhByte/DiffKitsune.git
 ```
 
