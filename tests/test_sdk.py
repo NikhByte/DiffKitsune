@@ -498,7 +498,7 @@ def test_server_503_does_not_warn(capsys, monkeypatch) -> None:
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     try:
-        result = Trace("checkout", url=f"http://127.0.0.1:{httpd.server_port}").capture("s", {})
+        result = Trace("checkout", url=f"http://127.0.0.1:{httpd.server_port}", timeout=5).capture("s", {})
     finally:
         httpd.shutdown()
         httpd.server_close()
