@@ -25,7 +25,7 @@ def test_migration_creates_exactly_one_table(connection: sqlite3.Connection) -> 
     assert tables == [("events",)]
 
 
-def test_events_schema_matches_the_day_zero_contract(connection: sqlite3.Connection) -> None:
+def test_events_schema_matches_the_contract(connection: sqlite3.Connection) -> None:
     columns = {
         row[1]: {"type": row[2], "not_null": bool(row[3]), "pk_order": row[5]}
         for row in connection.execute("PRAGMA table_info(events)")

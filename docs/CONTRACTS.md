@@ -272,7 +272,7 @@ Stored value:
 - DiffKitsune does not silently repair, reorder, or invent missing events.
 - Database migrations must be explicit and testable.
 - The schema version is stored in SQLite's `user_version`; this release writes version 1. Starting the server or importing marks a database with no recorded version (one made before 1.0, with the same schema) as version 1. A database with a higher version than DiffKitsune understands is refused with a one-line error and exit code 1, and is not changed.
-- The Day Zero schema is defined in `src/diffkitsune/migrations/001_create_events.sql`, shipped inside the package, and contains only the `events` table.
+- The schema is defined in `src/diffkitsune/migrations/001_create_events.sql`, shipped inside the package, and contains only the `events` table.
 - Each storage operation owns its SQLite connection; request threads never share one unsafe default connection.
 - Automatic retention is unsupported; data is deleted only by `diffkitsune prune` (see Prune Contract).
 
@@ -573,19 +573,3 @@ The test passes only when:
 - [ ] A built wheel installs in a clean virtual environment and finds the mutation.
 
 `scripts/acceptance.sh` runs every check above and prints one PASS or FAIL line for each.
-
-## Day Zero Exit Checklist
-
-- [ ] Product boundary is written and understood.
-- [ ] Event request fields and limits are fixed.
-- [ ] Capture outcomes are fixed.
-- [ ] Diff behaviour is deterministic.
-- [ ] SDK failure behaviour is fixed.
-- [ ] Secret-scrubbing rules are fixed.
-- [ ] Persistence and duplicate behaviour are fixed.
-- [ ] HTTP response codes are fixed.
-- [ ] CLI commands are fixed.
-- [ ] MCP tools and read-only limits are fixed.
-- [ ] Unsupported features are explicitly listed.
-- [ ] The manual acceptance scenario is understandable without asking an AI to reinterpret it.
-- [ ] The contract document has no unclosed Markdown code fences.
