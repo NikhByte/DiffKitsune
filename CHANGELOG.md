@@ -73,6 +73,8 @@ All notable changes to DiffKitsune are listed here. Versions follow
   one-line error instead of a traceback.
 - The README is now a full user guide, and the contract describes 1.0 instead
   of the MVP.
+- Piping output into a reader that stops early, such as `head`, exits
+  quietly instead of printing a `BrokenPipeError` traceback.
 
 ## 0.4.0 - 2026-12-15
 
