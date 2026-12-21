@@ -358,7 +358,8 @@ bash scripts/acceptance.sh
 ```
 
 GitHub Actions runs the tests on Python 3.12, 3.13 and 3.14, the acceptance
-script, and a package build check on every push to `main`.
+script, and a package build check on every push to `main`, `develop` and
+`feature/*` branches, and on every pull request.
 
 ## License
 
