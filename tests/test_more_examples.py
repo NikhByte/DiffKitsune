@@ -41,7 +41,7 @@ def first_mutation(db: Path, session_id: str) -> dict:
 def test_etl_example_points_at_the_amount_parser(load, server) -> None:
     pipeline = load("etl", "pipeline", "normalise", "report")
 
-    session_id = pipeline.main(Trace("etl", url=f"http://127.0.0.1:{server.port}"))
+    session_id = pipeline.main(Trace("etl", url=f"http://127.0.0.1:{server.port}", timeout=5))
 
     result = first_mutation(server.db, session_id)
     assert (result["step"], result["path"]) == ("normalised", "/rows")
@@ -54,7 +54,7 @@ def test_etl_example_points_at_the_amount_parser(load, server) -> None:
 def test_signup_example_points_at_the_defaults_layer(load, server) -> None:
     handler = load("signup", "handler", "middleware")
 
-    session_id = handler.main(Trace("signup", url=f"http://127.0.0.1:{server.port}"))
+    session_id = handler.main(Trace("signup", url=f"http://127.0.0.1:{server.port}", timeout=5))
 
     result = first_mutation(server.db, session_id)
     assert (result["step"], result["path"], result["before"], result["after"]) == (

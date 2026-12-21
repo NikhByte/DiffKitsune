@@ -39,7 +39,7 @@ def corrupt_db(tmp_path: Path) -> Path:
 
 def test_unicode_and_pointer_characters_survive_capture_diff_and_view(db: Path, tmp_path: Path) -> None:
     with LiveServer(db) as server:
-        trace = Trace("ünïcode ✓", url=f"http://127.0.0.1:{server.port}")
+        trace = Trace("ünïcode ✓", url=f"http://127.0.0.1:{server.port}", timeout=5)
         trace.capture("début", {"名前": "アリス", "a/b": 1, "m~n": "x", "emoji": "🦊"})
         trace.capture("fin", {"名前": "ボブ", "a/b": 2, "m~n": "x", "emoji": "🦊"})
 
