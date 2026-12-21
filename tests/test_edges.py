@@ -72,7 +72,7 @@ def fake_server(status: int, body: bytes):
 def test_unexpected_replies_become_statuses(status, body, expected, capsys, monkeypatch) -> None:
     monkeypatch.delenv("DIFFKITSUNE_QUIET", raising=False)
     with fake_server(status, body) as url:
-        result = Trace("edge", url=url).capture("s", {"a": 1})
+        result = Trace("edge", url=url, timeout=5).capture("s", {"a": 1})
 
     assert (result["status"], result["error"]) == expected
     assert result["seq"] == 0

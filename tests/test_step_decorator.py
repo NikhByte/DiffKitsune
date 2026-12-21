@@ -21,7 +21,7 @@ def live(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(Path(__file__).parents[1])
     db = tmp_path / "d.db"
     with LiveServer(db) as server:
-        trace = Trace("steps", url=f"http://127.0.0.1:{server.port}")
+        trace = Trace("steps", url=f"http://127.0.0.1:{server.port}", timeout=5)
         yield trace, (lambda: storage.read_session_events(db, trace.session_id))
 
 
