@@ -11,9 +11,9 @@ from typing import Any
 
 from diffkitsune.diff import (
     DEFAULT_MAX_DIFFERENCES,
-    FIRST_MUTATION_RANK,
     diff_payloads,
     expand_arrays,
+    first_mutation_key,
     path_matches,
     strip_ignored,
     validate_ignore,
@@ -79,7 +79,7 @@ def compare_sessions(
                            if path_matches(item["path"], path)]
             differences.sort(key=lambda difference: difference["path"])
         if differences and first is None:
-            pick = min(differences, key=lambda d: (FIRST_MUTATION_RANK[d["kind"]], d["path"]))
+            pick = min(differences, key=first_mutation_key)
             first = {
                 "step": a["step"], "a_seq": a["seq"], "b_seq": b["seq"],
                 "a_source_file": a.get("source_file"), "b_source_file": b.get("source_file"),
