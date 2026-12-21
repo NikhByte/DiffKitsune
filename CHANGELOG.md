@@ -86,6 +86,8 @@ All notable changes to DiffKitsune are listed here. Versions follow
 - `diffkitsune up` on a port that is already taken exits with one line naming
   the port and pointing to `diffkitsune doctor`, instead of uvicorn's startup
   and shutdown log and an `[Errno 98]` message.
+- The four MCP tools declare themselves read-only, idempotent and local
+  (`readOnlyHint` and friends), so clients can tell they change nothing.
 - Piping output into a reader that stops early, such as `head`, exits
   quietly instead of printing a `BrokenPipeError` traceback.
 

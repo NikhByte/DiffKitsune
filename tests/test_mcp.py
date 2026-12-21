@@ -54,7 +54,7 @@ def call_over_stdio(db: Path, calls: list[tuple[str, dict]]) -> tuple[list[str],
 # Over the real stdio protocol
 
 
-def test_exactly_two_tools_and_cli_agreement(db: Path) -> None:
+def test_exactly_four_tools_and_cli_agreement(db: Path) -> None:
     tools, (sessions, diff) = call_over_stdio(
         db, [("list_sessions", {}), ("diff_session", {"session_id": SESSION})]
     )
@@ -64,6 +64,18 @@ def test_exactly_two_tools_and_cli_agreement(db: Path) -> None:
     assert diff == diff_session(SESSION, storage.read_session_events(db, SESSION))
     assert (diff["step"], diff["source_file"], diff["path"]) == ("billing_failed", "file_c.py", "/user/role")
 
+
+
+def test_every_tool_is_marked_read_only(db: Path) -> None:
+    from diffkitsune.mcp_server import build_server
+
+    tools = anyio.run(build_server(db).list_tools)
+
+    assert len(tools) == 4
+    for tool in tools:
+        hints = tool.annotations
+        assert (hints.readOnlyHint, hints.destructiveHint, hints.idempotentHint, hints.openWorldHint) == (
+            True, False, True, False), tool.name
 
 def test_unknown_and_short_sessions_over_stdio(db: Path) -> None:
     storage.insert_event(db, {"session_id": "one", "session_name": "solo", "seq": 0,
