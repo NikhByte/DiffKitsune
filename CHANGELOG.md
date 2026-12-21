@@ -13,20 +13,16 @@ All notable changes to DiffKitsune are listed here. Versions follow
 - The database records its schema version (SQLite `user_version`, now 1),
   and `diffkitsune doctor` shows it. A database written by a newer
   DiffKitsune is refused with a clear error instead of being changed.
-
 - `--from-seq` and `--to-seq` on `diff` and `view`, and `from_seq` / `to_seq`
   on the MCP `diff_session` tool, compare only one stretch of a long session.
   The MCP tool reads just that range, so it can reach past its 10,000-event
   row limit.
-
 - `diffkitsune doctor` checks the database, whether a server answers on the
   port, and the redaction and warning settings, and suggests a fix for each
   problem. It never writes anything.
-
 - A fourth read-only MCP tool, `show_session`, lists a session's steps or
   returns the stored payload at one step (optionally one path inside it), so an
   agent can read the evidence behind a diff.
-
 - `diffkitsune show SESSION_ID [SEQ] [--path POINTER]` lists a session's steps
   or prints the payload stored at one.
 - `--json` on `diff` and `compare` prints the result as JSON for scripts.
@@ -51,7 +47,6 @@ All notable changes to DiffKitsune are listed here. Versions follow
 - `diffkitsune compare GOOD BAD` pairs the steps of two runs by name and
   occurrence and names the first step where their payloads differ. The MCP
   server gains a third read-only tool, `compare_sessions`.
-
 - `diff --path`, `view --path` and the MCP `diff_session` `path` argument keep
   only the changes at or under a JSON Pointer, with `*` for any one segment.
 - `diffkitsune sessions --changed POINTER --step STEP --name TEXT` finds the
