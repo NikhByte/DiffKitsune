@@ -512,6 +512,7 @@ The MCP server exposes exactly four read-only tools:
 
 - The server does not listen on public network interfaces by default.
 - Database resolution order is `--db` first, then `DIFFKITSUNE_DB`, then `~/.diffkitsune/diffkitsune.db`.
+- Only `up`, `import` and `prune` may create the database's folder; every other command only reads and opens the database read-only.
 - CLI arguments override environment variables, which override defaults.
 - Invalid configuration stops startup with a clear error.
 - There is no configuration file; settings come from arguments and environment variables.

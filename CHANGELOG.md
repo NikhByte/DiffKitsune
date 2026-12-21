@@ -91,6 +91,9 @@ All notable changes to DiffKitsune are listed here. Versions follow
 - DiffKitsune now needs `mcp` 1.21.1 or newer and `uvicorn` 0.31.1 or newer.
   Older `mcp` releases fail to import with current Pydantic, and `mcp` 1.21.1
   itself needs that `uvicorn`. CI tests the oldest allowed versions.
+- Commands that only read (`sessions`, `diff`, `show`, `compare`, `export`,
+  `view`, `doctor`, `mcp`) no longer create `~/.diffkitsune/`, and `sessions`
+  and `diff` open the database read-only like the others.
 - Piping output into a reader that stops early, such as `head`, exits
   quietly instead of printing a `BrokenPipeError` traceback.
 

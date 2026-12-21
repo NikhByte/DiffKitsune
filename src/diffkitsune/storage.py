@@ -44,17 +44,19 @@ CONFLICT = "conflict"
 
 
 def resolve_db_path(
-    cli_db: str | None = None, env: Mapping[str, str] | None = None
+    cli_db: str | None = None, env: Mapping[str, str] | None = None, create_parent: bool = True
 ) -> Path:
     """Pick the database path: --db, then DIFFKITSUNE_DB, then the default.
 
-    The parent folder is created if it does not exist.
+    With create_parent, the parent folder is created if it does not exist;
+    commands that only read pass False, so they never write anything.
     """
     if env is None:
         env = os.environ
     raw = cli_db or env.get(DB_ENV_VAR) or DEFAULT_DB_PATH
     path = Path(raw).expanduser()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    if create_parent:
+        path.parent.mkdir(parents=True, exist_ok=True)
     return path
 
 
