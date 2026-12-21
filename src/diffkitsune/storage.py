@@ -27,7 +27,6 @@ MIGRATION = "001_create_events.sql"
 SCHEMA_VERSION = 1
 
 
-
 class SchemaTooNew(sqlite3.DatabaseError):
     """The database was written by a newer DiffKitsune with a newer schema."""
 
@@ -71,13 +70,18 @@ def connect(path: str | Path, read_only: bool = False) -> sqlite3.Connection:
         connection = sqlite3.connect(
             uri, uri=True, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None
         )
+    else:
+        connection = sqlite3.connect(
+            path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None
+        )
+    try:
         connection.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
-        return connection
-    connection = sqlite3.connect(
-        path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None
-    )
-    connection.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
-    connection.execute("PRAGMA journal_mode = WAL")
+        if not read_only:
+            connection.execute("PRAGMA journal_mode = WAL")
+    except BaseException:
+        # A locked or corrupt database fails here; never leave the connection open.
+        connection.close()
+        raise
     return connection
 
 
