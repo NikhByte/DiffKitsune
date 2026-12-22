@@ -296,9 +296,47 @@ secret or personal detail.
 agent: `list_sessions`, `diff_session`, `compare_sessions` and `show_session`,
 which lists a session's steps or returns the redacted payload stored at one
 step (optionally one path inside it). It opens the database read-only, never
-starts the HTTP server, and keeps every response under 256 KiB. Register it in
-your MCP client with the command `diffkitsune mcp` (add `--db PATH` if you use a
-non-default database).
+starts the HTTP server, and keeps every response under 256 KiB.
+
+### Connecting a client
+
+Your MCP client starts the server itself; you only tell it the command. Many
+clients read a JSON file like this one (add `"--db", "PATH"` before `"mcp"` if
+you use a non-default database):
+
+```json
+{
+  "mcpServers": {
+    "diffkitsune": {
+      "command": "diffkitsune",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+1. Run your program with `diffkitsune up` running, so there are snapshots to read.
+2. The client starts `diffkitsune mcp` and offers its four tools to the model.
+3. You ask a question. The model picks a tool, and the server answers from the
+   stored snapshots.
+
+### With a model
+
+Ask in plain words, and the model narrows down the change one tool call at a
+time:
+
+![A model answers "Why did this checkout lose the user's role?" by calling list_sessions, diff_session and show_session](https://github.com/NikhByte/DiffKitsune/raw/main/docs/media/mcp.gif)
+
+The tool calls and values are from a real run of `examples/checkout`, shortened
+to the key fields. The question and answer are an illustration, and wording
+varies by model.
+
+| You ask | Tool the model can use |
+|---|---|
+| Which orders ended up with a changed total? | `list_sessions` with `changed` |
+| Where did this value first change? | `diff_session` |
+| Why did this run fail when the last one worked? | `compare_sessions` |
+| What did the payload look like at step 2? | `show_session` |
 
 ## Sharing a Run
 
