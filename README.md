@@ -14,7 +14,9 @@ The answer is available as terminal output, a static HTML page, and four
 read-only MCP tools, so an AI coding agent can read the same stored evidence
 you do instead of guessing from terminal logs.
 
-![One-minute tour: capture each step, see the first change, compare runs, and share the result](https://github.com/NikhByte/DiffKitsune/raw/main/docs/media/demo.gif)
+[![One-minute tour: capture each step, see the first change, compare runs, and share the result](https://github.com/NikhByte/DiffKitsune/raw/main/docs/media/demo.gif)](https://github.com/NikhByte/DiffKitsune/blob/main/docs/media/demo.mp4)
+
+[Watch the video](https://github.com/NikhByte/DiffKitsune/blob/main/docs/media/demo.mp4) (1 minute, no sound)
 
 ![diffkitsune diff in a terminal: the first mutation is step 1 to 2, billing_failed, in billing.py, where /user/role changed from "admin" to null](docs/media/terminal-diff.png)
 
