@@ -146,6 +146,8 @@ def test_checkout(diffkitsune_trace):
 Point it at another server with `--diffkitsune-url` or the `diffkitsune_url`
 ini option. Tests that do not use the fixture are not affected.
 
+![pytest in a terminal: a failing shipping test, followed by the diffkitsune diff command for its four snapshots](https://github.com/NikhByte/DiffKitsune/raw/main/docs/media/terminal-pytest.png)
+
 ### Results and errors
 
 `capture()` never raises into your program. It returns a result whose `status`
@@ -193,6 +195,8 @@ about with `--path`, a JSON Pointer where `*` matches any one segment:
 diffkitsune diff SESSION_ID --path '/rows/*/amount'
 ```
 
+![diffkitsune diff --path in a terminal: only the amount fields are listed](https://github.com/NikhByte/DiffKitsune/raw/main/docs/media/terminal-path.png)
+
 Only changes at or under that path are shown, and the first mutation is the
 first change to it. `view --path` and the MCP `diff_session` tool take the same
 filter.
@@ -221,6 +225,8 @@ With many sessions, find the ones where something changed:
 diffkitsune sessions --changed /total --step discounted
 diffkitsune sessions --name "order ord_0"
 ```
+
+![diffkitsune sessions in a terminal: one order out of 40 matches, with a total of -14.0](https://github.com/NikhByte/DiffKitsune/raw/main/docs/media/terminal-sessions.png)
 
 Each match shows the step, path and values of its first matching change. The
 MCP `list_sessions` tool takes the same `changed`, `step` and `name` filters.
