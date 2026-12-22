@@ -14,6 +14,10 @@ The answer is available as terminal output, a static HTML page, and two
 read-only MCP tools, so an AI coding agent can read the same stored evidence
 you do instead of guessing from terminal logs.
 
+![diffkitsune diff in a terminal: the first mutation is step 1 to 2, billing_failed, in billing.py, where /user/role changed from "admin" to null](docs/media/terminal-diff.png)
+
+![The static HTML diff page for the same session, with the first mutation highlighted and the full payload available under each changed step](docs/media/html-diff.png)
+
 ## Install
 
 DiffKitsune needs Python 3.12 or newer on Linux.
