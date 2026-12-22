@@ -10,9 +10,11 @@ It answers one question:
 > At which step did my data change, what changed, and which file produced that
 > step?
 
-The answer is available as terminal output, a static HTML page, and two
+The answer is available as terminal output, a static HTML page, and four
 read-only MCP tools, so an AI coding agent can read the same stored evidence
 you do instead of guessing from terminal logs.
+
+![One-minute tour: capture each step, see the first change, compare runs, and share the result](https://github.com/NikhByte/DiffKitsune/raw/main/docs/media/demo.gif)
 
 ![diffkitsune diff in a terminal: the first mutation is step 1 to 2, billing_failed, in billing.py, where /user/role changed from "admin" to null](docs/media/terminal-diff.png)
 
