@@ -1,0 +1,12 @@
+/* GitHub Pages site: small additions on top of the portfolio design system */
+.dk-hot { color: #ffb48f; } .dk-chg { color: #e8c675; } .dk-del { color: #ff8f8f; } .dk-add { color: #8fdca8; }
+.site-media { margin: 0; }
+.site-video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--r-lg, 16px); border: 1px solid var(--line); background: #000; }
+.beam-visual img.site-shot { display: block; width: 100%; height: auto; border-radius: var(--r-md, 10px); }
+.feat { display: flex; flex-direction: column; gap: var(--s-2); }
+.feat .card-desc { margin: 0; }
+.feat-grid { row-gap: var(--s-5); align-content: start; }
+.beam-term + .beam-term { margin-top: var(--s-3); }
+.site-nav .nav__links { gap: var(--s-6); }
+@media (min-width: 1024px) { .dk-fig, .dk-copy { grid-row: 1; } .dk-fig { grid-column: 1 / span 6; } }
+@media (max-width: 1023px) { .feat { grid-column: 1 / -1; } }

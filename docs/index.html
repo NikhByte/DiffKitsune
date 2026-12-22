@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en" data-type="software" data-radius="sharp" data-ground="sand" data-buttons="solid" data-motion>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>DiffKitsune: find the first step where your data changed</title>
+  <meta name="description" content="DiffKitsune is a local Python snapshot debugger. It names the first step, field and source file where structured data changed across several files." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="DiffKitsune: find the first step where your data changed" />
+  <meta property="og:description" content="DiffKitsune is a local Python snapshot debugger. It names the first step, field and source file where structured data changed across several files." />
+  <meta property="og:url" content="https://nikhbyte.github.io/DiffKitsune/" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <meta name="theme-color" content="#0d0f12" />
+  <link rel="canonical" href="https://nikhbyte.github.io/DiffKitsune/" />
+  <meta name="site-kind" content="software" />
+  <meta name="page-type" content="software" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/system.css" />
+  <link rel="stylesheet" href="assets/ui/cards.css" />
+  <link rel="stylesheet" href="assets/motion/motion.css" />
+  <link rel="stylesheet" href="assets/layout/layout.css" />
+  <link rel="stylesheet" href="assets/layout/demo.css" />
+  <link rel="stylesheet" href="assets/icons/icon.css" />
+  <style>
+  :root {
+    --p-bg: #0d0f12; --p-surface: #161b22; --p-ink: #f4f6f8; --p-muted: #9aa5b1;
+    --p-accent: #ffb347; --p-accent-ink: #0d0f12; --p-action: #ffb347; --p-action-ink: #0d0f12;
+    --p-inv-bg: #ffffff; --p-inv-surface: #ececec; --p-inv-ink: #0d0f12; --p-inv-muted: #5f5f5f;
+    --p-inv-accent: #0d0f12; --p-inv-accent-ink: #ffffff; --p-inv-action: #0d0f12; --p-inv-action-ink: #ffffff;
+    --font-display: "Host Grotesk", system-ui, sans-serif; --font-text: "Host Grotesk", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --display-weight: 500; --display-tracking: -0.035em; --display-tracking-xl: -0.04em;
+  }
+  </style>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="site.css" />
+  <script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+</head>
+<body>
+<!-- type: software (a Python developer tool); deal: hero collage, nav-centre, close-type, buttons solid, radius sharp; palette amber on ink; no effect, no moment script -->
+  <header class="nav nav--centre site-nav">
+    <div class="wrap nav__bar" id="main-nav">
+      <a class="skip-link" href="#top">Skip to content</a>
+      <a class="nav__logo" href="#hero" aria-label="DiffKitsune, back to top"><span class="mark mark--initial" aria-hidden="true">D</span>DiffKitsune</a>
+      <nav class="nav__links nav-links" aria-label="Main"><div class="nav__item"><a class="nav__link" href="#capture">Capture</a></div><div class="nav__item"><a class="nav__link" href="#read">Read</a></div><div class="nav__item"><a class="nav__link" href="#features">Features</a></div><div class="nav__item"><a class="nav__link" href="#demo">Demo</a></div><div class="nav__item"><a class="nav__link" href="#install">Install</a></div></nav>
+      <div class="nav__actions"><a class="btn btn--primary nav-cta-btn" href="https://github.com/NikhByte/DiffKitsune" target="_blank" rel="noopener noreferrer">View on GitHub</a></div>
+    </div>
+  </header>
+  <main id="top" tabindex="-1">
+    <section id="hero" class="hero hero--collage" data-enter aria-labelledby="hero-h">
+      <div class="wrap"><div class="hero-text grid hero__grid">
+        <div class="hero__text span-5">
+          <h1 id="hero-h">Find the first step where your data changed</h1>
+          <p class="hero__lead">DiffKitsune is a local Python snapshot debugger. Capture a payload at each named step, and it names the first step, field and source file that changed.</p>
+          <div class="btn-row">
+            <a class="btn btn--primary" href="https://github.com/NikhByte/DiffKitsune" target="_blank" rel="noopener noreferrer">View the source</a>
+            <a class="btn btn--secondary" href="#demo">Watch the demo</a>
+          </div>
+          <p class="hero__proof"><strong>Python 3.12+</strong> on Linux. Everything stays on your machine.</p>
+        </div>
+        <div class="hero__art hero-artifact span-6 start-7" role="img" aria-label="diffkitsune diff output: the first mutation is step 1 to 2, billing_failed, in billing.py, where the user role changed from admin to null">
+          <div class="ly-piece ly-piece--main"><div class="d-win d-win--dark story-win" aria-hidden="true">
+              <div class="d-win__bar"><span class="d-win__dots"><i></i><i></i><i></i></span><span>diffkitsune diff</span></div>
+              <div class="story-body"><p class="beam-term mono">$ diffkitsune diff SESSION_ID<br><span class="c">3 events · 1 step changed · no gaps</span></p><p class="beam-term mono"><span class="dk-hot">▶ First mutation  seq 1 → 2  billing_failed</span><br><span class="c">examples/checkout/billing.py</span></p><p class="beam-term mono"><span class="dk-chg">~ /user/role      &quot;admin&quot; → null</span><br><span class="dk-del">− /user/plan      &quot;pro&quot;</span><br><span class="dk-add">+ /user/discount  0</span></p></div>
+            </div></div>
+          <div class="ly-piece ly-piece--note d-card" aria-hidden="true" data-ly-steps="700">
+            <div class="d-card__row"><h5 class="mono">diffkitsune view</h5><span class="d-chip d-chip--hot" data-step data-step-at="3">html page</span></div>
+            <div class="d-note__line" data-step><span>Output</span><b>diffkitsune-ID.html</b></div><div class="d-note__line" data-step><span>Scripts</span><b>none</b></div><div class="d-note__line artifact-result" data-step><span>Network</span><strong>none</strong></div>
+          </div>
+        </div>
+      </div></div>
+    </section>
+
+    <section id="capture" class="section" aria-labelledby="capture-h">
+      <div class="wrap">
+        <div class="section-head section-head--row"><h2 id="capture-h">DiffKitsune records one snapshot per named step</h2></div>
+        <div class="grid beam-project fill">
+          <div class="beam-copy  span-6 ">
+            <p class="t-label featured-flagship-tag"><span class="live-dot" aria-hidden="true"></span>Capture</p>
+            <h3 class="project-heading">One call wherever data changes hands</h3>
+            <p class="project-desc">Call <code>capture(step, payload)</code> in each file. Dataclasses, Pydantic models, dates and enums become JSON for you, and the call never raises into your program.</p>
+            <dl class="spec-rows"><div><dt>Results</dt><dd>stored, duplicate, conflict, rejected or unavailable</dd></div><div><dt>Server down</dt><dd>Returns unavailable within 0.25 seconds</dd></div><div><dt>Payload limit</dt><dd>256 KiB a request</dd></div><div><dt>Redaction</dt><dd>Tokens, passwords and key shapes stored as [REDACTED]</dd></div></dl>
+          </div><figure class="beam-visual  span-6 start-7" role="img" aria-label="Python code that starts a Trace named checkout and captures the order at three steps"><div class="d-win d-win--dark story-win" aria-hidden="true">
+              <div class="d-win__bar"><span class="d-win__dots"><i></i><i></i><i></i></span><span>checkout.py</span></div>
+              <div class="story-body"><p class="beam-term mono"><span class="c">from diffkitsune import Trace</span><br><br>trace = Trace(&quot;checkout&quot;)<br><span class="dk-hot">trace.capture(&quot;gateway_received&quot;, order)</span><br><span class="dk-hot">trace.capture(&quot;auth_checked&quot;, order)</span><br><span class="dk-hot">trace.capture(&quot;billing_done&quot;, order)</span></p></div>
+            </div></figure>
+        </div>
+      </div>
+    </section>
+    <section id="read" class="section" aria-labelledby="read-h">
+      <div class="wrap">
+        <div class="section-head section-head--row"><h2 id="read-h">The diff reads in a terminal or a static page</h2></div>
+        <div class="grid beam-project fill">
+          <figure class="beam-visual dk-fig span-6 "><img class="site-shot" src="media/html-diff.png" width="1650" height="700" loading="lazy" alt="The static HTML diff page for a checkout session, with the first mutation highlighted and the full payload available under each changed step"></figure><div class="beam-copy dk-copy span-6 start-7">
+            <p class="t-label featured-flagship-tag"><span class="live-dot" aria-hidden="true"></span>Read</p>
+            <h3 class="project-heading">Only the fields that changed</h3>
+            <p class="project-desc"><code>diffkitsune diff SESSION_ID</code> prints the first mutation and each step that changed. <code>diffkitsune view</code> writes the same result as one self-contained HTML page.</p>
+            <dl class="spec-rows"><div><dt>Marks</dt><dd>~ changed, + added, − removed</dd></div><div><dt>Filters</dt><dd>--path, --from-seq and --to-seq</dd></div><div><dt>Page</dt><dd>Static HTML, no scripts, nothing loaded</dd></div><div><dt>Compare</dt><dd>Two runs, step by step</dd></div></dl>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="features" class="section" aria-labelledby="features-h">
+      <div class="wrap">
+        <div class="section-head section-head--row"><h2 id="features-h">DiffKitsune also compares, exports and serves agents</h2></div>
+        <div class="grid feat-grid"><article class="card feat span-4"><h3 class="card-title">Compare two runs</h3><p class="card-desc"><code>diffkitsune compare</code> lines up two sessions and shows where they diverge.</p></article><article class="card feat span-4"><h3 class="card-title">Four MCP tools</h3><p class="card-desc">list_sessions, diff_session, compare_sessions and show_session, read-only over stdio.</p></article><article class="card feat span-4"><h3 class="card-title">A pytest fixture</h3><p class="card-desc">The <code>diffkitsune_trace</code> fixture records a trace inside a test.</p></article><article class="card feat span-4"><h3 class="card-title">Export and import</h3><p class="card-desc">Write one session to a JSON file and load it on another machine.</p></article><article class="card feat span-4"><h3 class="card-title">Doctor and prune</h3><p class="card-desc"><code>doctor</code> checks the database, server and settings. <code>prune</code> clears old sessions.</p></article><article class="card feat span-4"><h3 class="card-title">Small on purpose</h3><p class="card-desc">No served web UI, no remote telemetry, no accounts. One machine, SQLite.</p></article></div>
+      </div>
+    </section>
+
+    <section id="demo" class="section" aria-labelledby="demo-h">
+      <div class="wrap">
+        <div class="section-head section-head--row"><h2 id="demo-h">A one-minute tour of DiffKitsune</h2></div>
+        <div class="site-media"><img class="site-video" src="media/demo.gif" width="1280" height="720" loading="lazy" alt="One-minute tour: capture each step, see the first change, compare runs, and share the result"></div>
+      </div>
+    </section>
+
+    <section id="install" class="section" aria-labelledby="install-h">
+      <div class="wrap">
+        <div class="section-head section-head--row"><h2 id="install-h">Install DiffKitsune with pip and start the server</h2></div>
+        <div class="grid beam-project fill">
+          <div class="beam-copy span-6">
+            <p class="t-label featured-flagship-tag"><span class="live-dot" aria-hidden="true"></span>Install</p>
+            <h3 class="project-heading">Needs Python 3.12 or newer on Linux</h3>
+            <p class="project-desc">Start the local server in one terminal, capture from your program, then ask for the diff.</p>
+            <div class="project-links"><a class="btn btn--primary" href="https://github.com/NikhByte/DiffKitsune" target="_blank" rel="noopener noreferrer">View the source</a><a class="link project-link" href="https://github.com/NikhByte/DiffKitsune#readme" target="_blank" rel="noopener noreferrer">Read the README</a></div>
+          </div>
+          <figure class="beam-visual span-6 start-7"><div class="d-win d-win--dark story-win" aria-hidden="true">
+              <div class="d-win__bar"><span class="d-win__dots"><i></i><i></i><i></i></span><span>terminal</span></div>
+              <div class="story-body"><p class="beam-term mono">$ python -m pip install diffkitsune<br>$ diffkitsune up<br><br><span class="c"># in another terminal</span><br>$ python examples/checkout/gateway.py<br>$ diffkitsune sessions<br>$ diffkitsune diff SESSION_ID</p></div>
+            </div></figure>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="footer closing footer--statement" aria-labelledby="close-h">
+    <div class="wrap">
+      <div class="closing__cta close--type">
+        <div class="section-head"><h2 id="close-h">Find where your data went wrong</h2><p class="t-small muted">Open source, local and small.</p></div>
+        <a class="btn btn--primary btn--xl btn--wide" href="https://github.com/NikhByte/DiffKitsune" target="_blank" rel="noopener noreferrer">View on GitHub<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+      </div>
+      <div class="closing__links"><div class="footer__legal"><span>DiffKitsune · by Nikhil, IIT Jodhpur</span><span>See the LICENSE file in the repository.</span></div></div>
+    </div>
+  </footer>
+  <script type="module" src="assets/system.js"></script>
+  <script type="module" src="assets/motion/motion.js"></script>
+  <script type="module" src="assets/layout/layout.js"></script>
+</body>
+</html>
