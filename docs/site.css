@@ -5,8 +5,12 @@
 .beam-visual img.site-shot { display: block; width: 100%; height: auto; border-radius: var(--r-md, 10px); }
 .feat { display: flex; flex-direction: column; gap: var(--s-2); }
 .feat .card-desc { margin: 0; }
-.feat-grid { row-gap: var(--s-5); align-content: start; }
+.feat-list { display: grid; gap: var(--s-4); }
+.feat-row { display: flex; align-items: center; gap: var(--s-3); font-family: var(--font-mono); font-size: 15px; color: #eceef0; }
 .beam-term + .beam-term { margin-top: var(--s-3); }
 .site-nav .nav__links { gap: var(--s-6); }
+@media (max-width: 640px) { .hero__art .beam-term { font-size: 11px; line-height: 1.45; } .hero__art .beam-term + .beam-term { margin-top: 6px; } }
+#hero #hero-h { font-size: clamp(32px, 4.4vw, 66px); line-height: 1.06; }
+@media (max-width: 640px) { .feat-list { grid-template-columns: 1fr 1fr; } .feat-row { min-width: 0; align-items: flex-start; gap: var(--s-2); font-size: 12.5px; } .feat-row > span:last-child { min-width: 0; overflow-wrap: anywhere; } .site-video { aspect-ratio: 4 / 3; } .hero .hero__proof { margin-top: var(--s-3); } .hero .btn-row { margin-top: var(--s-4); } #hero #hero-h { line-height: 1.04; } }
 @media (min-width: 1024px) { .dk-fig, .dk-copy { grid-row: 1; } .dk-fig { grid-column: 1 / span 6; } }
 @media (max-width: 1023px) { .feat { grid-column: 1 / -1; } }
