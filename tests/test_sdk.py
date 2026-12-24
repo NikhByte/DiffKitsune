@@ -390,6 +390,7 @@ def test_silent_server_times_out_as_unavailable() -> None:
         listener.close()
 
     assert result["status"] == "unavailable"
+    assert result["error"] == "no_reply"
     assert elapsed < 1.0
 
 
@@ -434,17 +435,59 @@ def test_each_trace_warns_on_its_own(capsys, monkeypatch) -> None:
     assert capsys.readouterr().err.count("diffkitsune: no server") == 2
 
 
-def test_timeout_warns(capsys, monkeypatch) -> None:
+def test_timeout_says_the_event_may_be_recorded(capsys, monkeypatch) -> None:
     monkeypatch.delenv("DIFFKITSUNE_QUIET", raising=False)
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen()
     try:
-        Trace("checkout", url=f"http://127.0.0.1:{listener.getsockname()[1]}", timeout=0.2).capture("s", {})
+        url = f"http://127.0.0.1:{listener.getsockname()[1]}"
+        trace = Trace("checkout", url=url, timeout=0.2)
+        trace.capture("s", {})
+        trace.capture("s", {})
     finally:
         listener.close()
 
-    assert "diffkitsune: no server" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1
+    assert f"no usable reply from {url}" in err and "may or may not be recorded" in err
+    assert "no server" not in err
+
+
+def test_slow_save_is_not_reported_as_a_missing_server(
+    server: LiveServer, capsys, monkeypatch
+) -> None:
+    monkeypatch.delenv("DIFFKITSUNE_QUIET", raising=False)
+    saved = threading.Event()
+    real_insert = storage.insert_event
+
+    def slow_insert(*args):
+        time.sleep(0.6)
+        result = real_insert(*args)
+        saved.set()
+        return result
+
+    monkeypatch.setattr(storage, "insert_event", slow_insert)
+    trace = trace_for(server, timeout=0.2)
+    result = trace.capture("start", {"a": 1})
+
+    assert (result["status"], result["error"], result["seq"]) == ("unavailable", "no_reply", 0)
+    assert "no server" not in capsys.readouterr().err
+    assert saved.wait(5)  # the server stored it after the SDK stopped waiting
+
+
+def test_stopped_server_still_warns_after_a_slow_one(capsys, monkeypatch) -> None:
+    monkeypatch.delenv("DIFFKITSUNE_QUIET", raising=False)
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    trace = Trace("checkout", url=f"http://127.0.0.1:{listener.getsockname()[1]}", timeout=0.2)
+    trace.capture("s", {})
+    listener.close()
+
+    assert trace.capture("s", {})["error"] == "server_unavailable"
+    err = capsys.readouterr().err
+    assert err.count("no usable reply") == 1 and err.count("no server at") == 1
 
 
 @pytest.mark.parametrize("value", ["1", "yes"])

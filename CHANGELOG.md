@@ -68,6 +68,9 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Changed
 
+- A capture that gets no reply in time returns the error `no_reply` and warns
+  that the snapshot may or may not be recorded. It used to say there was no
+  server, even when the event had been saved.
 - The first mutation ranks a changed array by the items that changed in it.
   A list that only lost an item no longer outranks a value that changed
   elsewhere in the same step, so the headline shows the changed value.

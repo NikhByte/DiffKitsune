@@ -162,7 +162,11 @@ not go unnoticed:
 diffkitsune: no server at http://127.0.0.1:8420; nothing is being recorded for session sess_…. Start it with: diffkitsune up
 ```
 
-Set `DIFFKITSUNE_QUIET=1` to turn that line off.
+If a server is there but does not reply in time, the result is `unavailable`
+with error `no_reply`, and the line says that the snapshot may or may not be
+recorded. On a slow machine, pass a longer wait: `Trace("checkout", timeout=1)`.
+
+Set `DIFFKITSUNE_QUIET=1` to turn these lines off.
 
 The payload can be a `dict` or a common Python object. Dataclasses, named
 tuples and objects with `model_dump()` (such as Pydantic models) become JSON

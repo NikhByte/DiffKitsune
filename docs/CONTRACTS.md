@@ -55,7 +55,7 @@ These contracts define DiffKitsune 1.0. Every rule here is covered by the test s
 | `duplicate` | The same `session_id` and `seq` already exist with identical content; no new row is created | `200` |
 | `conflict` | The same `session_id` and `seq` exist with different content; the original event remains unchanged | `409` |
 | `rejected` | The request is invalid or too large; nothing is stored | `400` or `413` |
-| `unavailable` | The server, network, or database cannot accept the event | `503` when returned by the server |
+| `unavailable` | The server, network, or database cannot accept the event, or did not confirm it in time | `503` when returned by the server |
 
 - Every capture result includes `status`, `session_id`, and `seq`.
 - A duplicate and a conflict are different outcomes and must never be treated as the same.
@@ -170,14 +170,18 @@ The SDK accepts common Python values as payloads and converts them to JSON befor
 
 ### Unreachable-Server Warning
 
-- The first capture of a `Trace` that cannot reach the server (connection refused, connection error, or timeout) writes exactly one line to standard error:
+- The first capture of a `Trace` that finds no server (connection refused or no connection possible) writes exactly one line to standard error:
 
   `diffkitsune: no server at http://127.0.0.1:8420; nothing is being recorded for session sess_<id>. Start it with: diffkitsune up`
 
-- The address in the line is the configured URL. The line never contains payload content.
-- Each `Trace` warns at most once, even if later captures also fail.
+- A server that is listening but sends no reply in time, or drops the connection, may already have saved the event. The capture result is then `unavailable` with error `no_reply`, and the first one writes this line instead:
+
+  `diffkitsune: no usable reply from http://127.0.0.1:8420 (timeout 0.25 s); a snapshot of session sess_<id> may or may not be recorded. If this repeats, run: diffkitsune doctor, or pass a longer timeout to Trace`
+
+- The address in each line is the configured URL. The lines never contain payload content.
+- Each `Trace` writes each of the two lines at most once, even if later captures also fail.
 - No warning is written for `stored`, `duplicate`, `conflict` or `rejected` outcomes, or when the server answers with `503`.
-- Setting `DIFFKITSUNE_QUIET` to any non-empty value other than `0` turns the warning off.
+- Setting `DIFFKITSUNE_QUIET` to any non-empty value other than `0` turns both warnings off.
 - Writing the warning never raises and adds no waiting; if standard error cannot be written, the warning is skipped.
 - The capture result is the same `unavailable` outcome whether or not the warning was written.
 - Background queues, async capture, batching, automatic retries, and offline replay are unsupported.
