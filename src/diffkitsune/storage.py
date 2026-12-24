@@ -21,6 +21,7 @@ DEFAULT_DB_PATH = "~/.diffkitsune/diffkitsune.db"
 BUSY_TIMEOUT_MS = 5000
 DEFAULT_SESSION_LIMIT = 20
 MAX_SESSION_LIMIT = 100
+MAX_SEQ = 2**63 - 1  # the largest integer SQLite can store
 MIGRATION = "001_create_events.sql"
 # Stored in SQLite's user_version. 0 means a database from before 1.0, which
 # has the same schema as version 1 and is marked as 1 the first time it opens.
@@ -234,6 +235,10 @@ def read_session_events(
     With a limit, only the first `limit` events by seq are returned. from_seq
     and to_seq keep only events in that inclusive seq range.
     """
+    low = 0 if from_seq is None else from_seq
+    high = MAX_SEQ if to_seq is None else min(to_seq, MAX_SEQ)
+    if low > high:
+        return []
     with closing(connect(path, read_only)) as connection:
         rows = connection.execute(
             """
@@ -244,8 +249,7 @@ def read_session_events(
             ORDER BY seq ASC
             LIMIT ?
             """,
-            (session_id, 0 if from_seq is None else from_seq,
-             2**63 - 1 if to_seq is None else to_seq, -1 if limit is None else limit),
+            (session_id, low, high, -1 if limit is None else limit),
         ).fetchall()
 
     return [

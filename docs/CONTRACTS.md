@@ -483,7 +483,7 @@ The MCP server exposes exactly four read-only tools:
 
 - Requires `session_id`; accepts an optional `seq` and, with a `seq`, an optional exact JSON Pointer `path` (no wildcards).
 - Without `seq`, returns the session's name and its steps in `seq` order, each with `seq`, `step`, `source_file` and `created_at_utc`, cut to the row and byte limits with `truncated` and `omitted`.
-- With `seq`, returns the stored, already redacted payload at that step, or the value at `path` inside it. A value whose response would exceed 256 KiB is replaced by `null` with `value_omitted: true` and a message to ask for a smaller part with `path`.
+- With `seq`, reads only that event, so any step can be reached however long the session is, and returns the stored, already redacted payload at that step, or the value at `path` inside it. A value whose response would exceed 256 KiB is replaced by `null` with `value_omitted: true` and a message to ask for a smaller part with `path`.
 - An unknown session returns `not_found`; an unknown `seq` or a `path` that leads nowhere returns `not_found` with error `seq_not_found` or `path_not_found`. A negative or non-integer `seq` is `rejected` with `invalid_seq`; a `path` without a `seq` is `rejected` with `path_needs_seq`; a `path` that does not start with `/` is `rejected` with `invalid_path`.
 
 ### MCP Safety Rules

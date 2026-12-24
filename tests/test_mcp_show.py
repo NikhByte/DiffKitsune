@@ -91,3 +91,26 @@ def test_missing_database_and_corrupt_database(tmp_path: Path) -> None:
     bad = tmp_path / "bad.db"
     bad.write_bytes(b"not a database " * 50)
     assert mcp_server.show_session_tool(bad, "s")["status"] == "unavailable"
+
+
+def test_steps_past_the_row_limit_can_be_read(db: Path, monkeypatch) -> None:
+    monkeypatch.setattr(mcp_server, "MAX_SESSION_EVENTS", 1)
+
+    listing = mcp_server.show_session_tool(db, "sess_s")
+    assert (len(listing["steps"]), listing["truncated"], listing["omitted"]) == (1, True, 1)
+    assert mcp_server.show_session_tool(db, "sess_s", seq=1)["step"] == "billing"
+
+
+def test_a_session_of_exactly_the_row_limit_is_not_truncated(db: Path, monkeypatch) -> None:
+    monkeypatch.setattr(mcp_server, "MAX_SESSION_EVENTS", 2)
+
+    listing = mcp_server.show_session_tool(db, "sess_s")
+    assert listing["truncated"] is False and "omitted" not in listing
+
+
+def test_unknown_session_with_a_seq_is_not_a_missing_seq(db: Path) -> None:
+    assert "error" not in mcp_server.show_session_tool(db, "sess_nope", seq=0)
+
+
+def test_a_seq_too_large_for_sqlite_is_not_found(db: Path) -> None:
+    assert mcp_server.show_session_tool(db, "sess_s", seq=2**63)["error"] == "seq_not_found"
