@@ -71,6 +71,8 @@ All notable changes to DiffKitsune are listed here. Versions follow
 - The server answers only requests whose `Host` header is `127.0.0.1`,
   `localhost` or `[::1]`. Before, a website could point its own domain at your
   machine and write fake events through your browser.
+- The database file can be read and written only by its owner. An existing
+  database is changed the next time the server starts.
 
 ### Changed
 

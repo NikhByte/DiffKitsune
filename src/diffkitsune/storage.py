@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import stat
 from collections.abc import Mapping
 from contextlib import closing
 from importlib import resources
@@ -61,11 +62,36 @@ def resolve_db_path(
     return path
 
 
+def _create_private(path: str | Path) -> None:
+    """Create a missing database file that only its owner can read or write.
+
+    SQLite gives the -wal and -shm files the same permissions as the database.
+    """
+    if os.path.exists(path):
+        return
+    try:
+        os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
+    except OSError:
+        pass  # SQLite reports the problem when it opens the file
+
+
+def _make_private(path: str | Path) -> None:
+    """Take other users' access away from a database an older version created."""
+    for name in (f"{path}", f"{path}-wal", f"{path}-shm"):
+        try:
+            mode = stat.S_IMODE(os.stat(name).st_mode)
+            if mode & 0o077:
+                os.chmod(name, mode & 0o700)
+        except OSError:
+            pass  # not there, or another user's file
+
+
 def connect(path: str | Path, read_only: bool = False) -> sqlite3.Connection:
     """Open a new connection with the contract busy timeout.
 
     A writable connection switches the database to WAL mode; a read-only one
-    uses SQLite's mode=ro and fails if the file does not exist. Connections
+    uses SQLite's mode=ro and fails if the file does not exist. A database
+    that does not exist yet is created readable by its owner only. Connections
     are in autocommit mode; callers that write start their own transaction.
     """
     if read_only:
@@ -74,6 +100,7 @@ def connect(path: str | Path, read_only: bool = False) -> sqlite3.Connection:
             uri, uri=True, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None
         )
     else:
+        _create_private(path)
         connection = sqlite3.connect(
             path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None
         )
@@ -105,6 +132,8 @@ def schema_version(connection: sqlite3.Connection) -> int:
 def init_db(path: str | Path) -> None:
     """Apply the migration and record the schema version. Safe to run more than once.
 
+    A database that other users can read is made private to its owner.
+
     Raises SchemaTooNew, before changing anything, when a newer DiffKitsune
     wrote the database.
     """
@@ -112,6 +141,7 @@ def init_db(path: str | Path) -> None:
         found = schema_version(connection)
         if found > SCHEMA_VERSION:
             raise SchemaTooNew(found)
+        _make_private(path)
         connection.executescript(migration_sql())
         if found < SCHEMA_VERSION:
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

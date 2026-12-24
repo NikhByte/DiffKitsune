@@ -262,6 +262,7 @@ Stored value:
 
 - SQLite is the only database.
 - The database runs in WAL mode.
+- A new database file, and its `-wal` and `-shm` files, can be read and written only by the user who created them (mode `0600`). Starting the server or importing removes other users' access from a database that has it.
 - Each stored event contains `session_id`, `session_name`, `seq`, `step`, `source_file`, scrubbed `payload`, and a server-generated UTC creation time.
 - `(session_id, seq)` is a unique database constraint.
 - Duplicate comparison covers `session_name`, `step`, `source_file`, and the canonical scrubbed payload. The SHA-256 `content_hash` stores that comparison value; it is not a security signature.
