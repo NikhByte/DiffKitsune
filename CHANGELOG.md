@@ -66,6 +66,12 @@ All notable changes to DiffKitsune are listed here. Versions follow
 - Acceptance check 16: a built wheel installs in a clean virtual environment
   and finds the mutation. CI also builds the package and runs `twine check`.
 
+### Security
+
+- The server answers only requests whose `Host` header is `127.0.0.1`,
+  `localhost` or `[::1]`. Before, a website could point its own domain at your
+  machine and write fake events through your browser.
+
 ### Changed
 
 - A capture that gets no reply in time returns the error `no_reply` and warns

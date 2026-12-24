@@ -331,3 +331,38 @@ def test_default_address_is_localhost_8420() -> None:
     from diffkitsune.server import DEFAULT_HOST, DEFAULT_PORT
 
     assert (DEFAULT_HOST, DEFAULT_PORT) == ("127.0.0.1", 8420)
+
+
+# Host header
+
+
+def send_with_host(server: LiveServer, method: str, path: str, host: str) -> tuple[int, dict]:
+    connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=30)
+    body = json.dumps({"session_id": "sess_h", "session_name": "n", "seq": 0, "step": "s",
+                       "source_file": None, "payload": {}})
+    try:
+        connection.request(method, path, body=body if method == "POST" else None,
+                           headers={"Host": host, "Content-Type": "application/json"})
+        response = connection.getresponse()
+        return response.status, json.loads(response.read())
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize("host", [
+    "evil.example", "evil.example:8420", "localhost.evil.example", "127.0.0.1.evil.example",
+    "127.0.0.1@evil.example", "localhost:8420.evil.example", "",
+])
+def test_requests_for_another_host_are_refused(tmp_path: Path, host: str) -> None:
+    db_path = tmp_path / "host.db"
+    with LiveServer(db_path) as server:
+        status, reply = send_with_host(server, "POST", "/api/telemetry", host)
+        assert (status, reply["status"], reply["error"]) == (403, "rejected", "host_not_allowed")
+        assert send_with_host(server, "GET", "/health", host)[0] == 403
+    assert storage.read_session_events(db_path, "sess_h") == []
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "127.0.0.1:8420", "localhost:9000", "LOCALHOST", "[::1]:8420"])
+def test_requests_for_this_machine_are_accepted(tmp_path: Path, host: str) -> None:
+    with LiveServer(tmp_path / "host.db") as server:
+        assert send_with_host(server, "POST", "/api/telemetry", host)[0] == 201

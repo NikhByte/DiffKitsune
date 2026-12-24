@@ -292,6 +292,7 @@ Stored value:
 - Scrubs secrets before persistence.
 - Stores the event or returns a precise failure outcome.
 - Never returns a successful response for an event that was not committed.
+- Every endpoint answers only requests whose `Host` header is `127.0.0.1`, `localhost` or `[::1]`, with any port. Others get `403` with error `host_not_allowed` and nothing is stored, so a website that points its own domain at this machine cannot write events.
 
 ### Response Shape
 
@@ -310,6 +311,7 @@ Stored value:
 | `201` | New event stored |
 | `200` | Identical event already stored |
 | `400` | Invalid JSON or contract violation |
+| `403` | The `Host` header does not name this machine |
 | `409` | Sequence conflict with different content |
 | `413` | Request exceeds 256 KiB |
 | `415` | Unsupported content type |
