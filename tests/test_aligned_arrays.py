@@ -1,8 +1,9 @@
 import io
+import time
 from pathlib import Path
 
 from diffkitsune import cli, storage
-from diffkitsune.diff import CHANGED, expand_arrays
+from diffkitsune.diff import CHANGED, MAX_ARRAY_DEPTH, expand_arrays
 
 
 def change(before, after, path="/xs") -> list[tuple]:
@@ -78,3 +79,28 @@ def test_very_long_arrays_are_compared_by_index(monkeypatch) -> None:
         ("/xs/0", "changed", 2, 1), ("/xs/1", "changed", 3, 2), ("/xs/2", "changed", 4, 3),
         ("/xs/3", "changed", 5, 4), ("/xs/4", "added", None, 5),
     ]
+
+
+def nested(depth: int, value) -> list:
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+def test_deeply_nested_arrays_are_split_quickly() -> None:
+    difference = {"path": "/a", "kind": CHANGED, "before": nested(60, 1), "after": nested(60, 2)}
+
+    started = time.monotonic()
+    (item,) = expand_arrays(difference)
+
+    assert time.monotonic() - started < 1  # used to double with every level
+    assert (item["path"], item["before"], item["after"]) == ("/a" + "/0" * 60, 1, 2)
+
+
+def test_arrays_nested_past_the_limit_are_kept_whole() -> None:
+    difference = {"path": "/a", "kind": CHANGED, "before": nested(900, 1), "after": nested(900, 2)}
+
+    (item,) = expand_arrays(difference)
+
+    assert item["path"] == "/a" + "/0" * MAX_ARRAY_DEPTH
+    assert item["before"] == nested(900 - MAX_ARRAY_DEPTH, 1)

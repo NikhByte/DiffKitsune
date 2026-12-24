@@ -18,9 +18,9 @@ you do instead of guessing from terminal logs.
 
 [Watch the video](https://github.com/NikhByte/DiffKitsune/blob/main/docs/media/demo.mp4) (1 minute, no sound)
 
-![diffkitsune diff in a terminal: the first mutation is step 1 to 2, billing_failed, in billing.py, where /user/role changed from "admin" to null](docs/media/terminal-diff.png)
+![diffkitsune diff in a terminal: the first mutation is step 1 to 2, billing_failed, in billing.py, where /user/role changed from "admin" to null](https://github.com/NikhByte/DiffKitsune/raw/main/docs/media/terminal-diff.png)
 
-![The static HTML diff page for the same session, with the first mutation highlighted and the full payload available under each changed step](docs/media/html-diff.png)
+![The static HTML diff page for the same session, with the first mutation highlighted and the full payload available under each changed step](https://github.com/NikhByte/DiffKitsune/raw/main/docs/media/html-diff.png)
 
 ## Install
 
@@ -162,7 +162,11 @@ not go unnoticed:
 diffkitsune: no server at http://127.0.0.1:8420; nothing is being recorded for session sess_…. Start it with: diffkitsune up
 ```
 
-Set `DIFFKITSUNE_QUIET=1` to turn that line off.
+If a server is there but does not reply in time, the result is `unavailable`
+with error `no_reply`, and the line says that the snapshot may or may not be
+recorded. On a slow machine, pass a longer wait: `Trace("checkout", timeout=1)`.
+
+Set `DIFFKITSUNE_QUIET=1` to turn these lines off.
 
 The payload can be a `dict` or a common Python object. Dataclasses, named
 tuples and objects with `model_dump()` (such as Pydantic models) become JSON

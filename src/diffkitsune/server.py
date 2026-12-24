@@ -8,6 +8,7 @@ request bodies or field values.
 import errno
 import logging
 import os
+import re
 import socket
 import sqlite3
 from contextlib import closing
@@ -17,6 +18,8 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from diffkitsune import storage
 from diffkitsune.scrub import parse_extra_keys
@@ -36,6 +39,8 @@ HTTP_STATUS = {
     storage.CONFLICT: 409,
 }
 
+LOCAL_HOST_HEADER = re.compile(r"(127\.0\.0\.1|localhost|\[::1\])(:\d+)?", re.IGNORECASE)
+
 logger = logging.getLogger("diffkitsune.server")
 
 
@@ -49,6 +54,27 @@ def _error(http_status: int, status: str, code: str, message: str) -> JSONRespon
 
 def _rejected(http_status: int, code: str, message: str) -> JSONResponse:
     return _error(http_status, "rejected", code, message)
+
+
+class LocalHostOnly:
+    """Refuse requests whose Host header is not this machine.
+
+    A website can point its own domain at 127.0.0.1 (DNS rebinding) and make a
+    browser send requests here. Those still carry the website's name as Host.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http":
+            host = Headers(scope=scope).get("host", "")
+            if not LOCAL_HOST_HEADER.fullmatch(host):
+                response = _rejected(403, "host_not_allowed",
+                                     "the Host header must be 127.0.0.1, localhost or [::1]")
+                await response(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
 def _is_json_content_type(header: str | None) -> bool:
@@ -104,6 +130,7 @@ def create_app(db_path: str | Path, redact_keys: frozenset[str] | None = None) -
         redoc_url=None,
         openapi_url=None,
     )
+    app.add_middleware(LocalHostOnly)
 
     @app.post("/api/telemetry")
     async def capture(request: Request) -> JSONResponse:

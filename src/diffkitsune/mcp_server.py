@@ -206,29 +206,35 @@ def show_session_tool(
     if not db_path.exists():
         return not_found
     try:
-        events = storage.read_session_events(db_path, session_id, limit=MAX_SESSION_EVENTS + 1,
-                                             read_only=True)
+        # With a seq, read only that event, so any step of a long session can be reached.
+        events = storage.read_session_events(
+            db_path, session_id, limit=MAX_SESSION_EVENTS if seq is None else 1, read_only=True,
+            from_seq=seq, to_seq=seq,
+        )
+        total = len(events)
+        if not events or total == MAX_SESSION_EVENTS:
+            total = storage.count_session_events(db_path, session_id, read_only=True)
     except sqlite3.Error:
         return _unavailable()
-    if not events:
+    if not total:
         return not_found
 
     if seq is None:
         steps = [{key: event[key] for key in ("seq", "step", "source_file", "created_at_utc")}
-                 for event in events[:MAX_SESSION_EVENTS]]
+                 for event in events]
         response: dict[str, Any] = {"status": "ok", "session_id": session_id,
                                     "session_name": events[0]["session_name"], "steps": steps,
-                                    "truncated": len(events) > MAX_SESSION_EVENTS}
+                                    "truncated": total > len(events)}
         if response["truncated"]:
-            response["omitted"] = 1  # at least one more; the row limit stops counting
+            response["omitted"] = total - len(events)
         while _size(response) > MAX_RESPONSE_BYTES and response["steps"]:
             response["steps"].pop()
             response.update(truncated=True, omitted=response.get("omitted", 0) + 1)
         return response
 
-    event = next((event for event in events if event["seq"] == seq), None)
-    if event is None:
+    if not events:
         return {**not_found, "error": "seq_not_found", "message": f"the session has no seq {seq}"}
+    event = events[0]
     found, value = resolve_pointer(event["payload"], path or "")
     if not found:
         return {**not_found, "error": "path_not_found", "message": f"seq {seq} has nothing at {path}"}
