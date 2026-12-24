@@ -1,0 +1,45 @@
+name: Bug report
+description: Something in DiffKitsune does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove secrets and personal data before posting: redaction does not catch everything.
+        For a security problem, follow the [security policy](https://github.com/NikhByte/DiffKitsune/blob/main/SECURITY.md) instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you got. Include the full error if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The smallest code and commands that show the problem.
+      placeholder: |
+        1. diffkitsune up
+        2. Run this script: ...
+        3. diffkitsune diff SESSION_ID
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `diffkitsune doctor`
+      description: >-
+        Shows the DiffKitsune and Python versions, the database and the server state.
+        It prints your database path, so edit out your user name if you prefer.
+        If the command itself fails, paste the error.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: Ubuntu 24.04
+    validations:
+      required: true
