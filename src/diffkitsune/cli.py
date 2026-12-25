@@ -28,7 +28,6 @@ from diffkitsune.validation import ValidationError, parse_body
 EXIT_OK = 0
 EXIT_NOT_FOUND = 1
 EXIT_ERROR = 1
-EXIT_USAGE = 2
 WRITING_COMMANDS = frozenset({"up", "import", "prune"})
 
 
