@@ -2,9 +2,7 @@
    Everything else comes from assets/system.css. */
 :root {
   --p-bg: #131310; --p-surface: #1b1b18; --p-ink: #f3f2eb; --p-muted: #9c9b94;
-  --p-accent: #f5b83d; --p-accent-ink: #131310; --p-action: #f5b83d; --p-action-ink: #131310;
-  --p-inv-bg: #f3f2eb; --p-inv-surface: #e1e0d9; --p-inv-ink: #131310; --p-inv-muted: #5e5e59;
-  --p-inv-accent: #131310; --p-inv-accent-ink: #f3f2eb; --p-inv-action: #131310; --p-inv-action-ink: #f3f2eb;
+  --p-accent: #f5b83d; --p-action: #f5b83d; --p-action-ink: #131310;
   --font-display: "Host Grotesk", system-ui, sans-serif;
   --font-text: "Host Grotesk", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;

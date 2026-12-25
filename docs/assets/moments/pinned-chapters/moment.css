@@ -166,14 +166,6 @@ main [data-moment=pinned-chapters][data-moment].is-live > .mo-pc__grid {
 [data-moment=pinned-chapters].is-live .mo-pc__visual.is-past {
   transform: scale(1);
 }
-[data-moment=pinned-chapters] .mo-pc__visual.mo-pc__visual--lit {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: clamp(16px, 4vw, 40px);
-  background: var(--ground-bg);
-  aspect-ratio: 4 / 3;
-}
 @media print {
   [data-moment=pinned-chapters].is-live {
     height: auto;
