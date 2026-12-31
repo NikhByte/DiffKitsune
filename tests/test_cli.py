@@ -5,6 +5,9 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 from contextlib import closing
 from pathlib import Path
 
@@ -249,19 +252,25 @@ def test_ctrl_c_stops_the_server_without_a_traceback(tmp_path: Path) -> None:
                "--db", str(tmp_path / "stop.db"), "up", "--port", str(port)]
     server = subprocess.Popen(command, stderr=subprocess.PIPE, text=True)
     try:
-        started = ""
-        for line in server.stderr:
-            started += line
-            if "startup complete" in line:
+        # Older uvicorn skips its clean shutdown if stopped before it is serving.
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/openapi.json", timeout=5).close()
                 break
+            except urllib.error.HTTPError:
+                break  # any answer means it is serving
+            except OSError:
+                assert server.poll() is None and time.monotonic() < deadline, "server did not start"
+                time.sleep(0.05)
         server.send_signal(signal.SIGINT)
-        _, rest = server.communicate(timeout=10)
+        _, log = server.communicate(timeout=10)
     finally:
         server.kill()
 
-    assert server.returncode == 0, started + rest
-    assert "Finished server process" in rest
-    assert "Traceback" not in rest
+    assert server.returncode == 0, log
+    assert "Finished server process" in log
+    assert "Traceback" not in log
 
 
 def test_bind_returns_a_bound_socket_on_a_free_port() -> None:
