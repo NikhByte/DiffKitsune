@@ -87,7 +87,8 @@
         "from_seq": 1,
         "to_seq": 2,
         "step": "billing_failed",
-        "source_file": "file_c.py"
+        "source_file": "file_c.py",
+        "source_line": null
       },
       {
         "path": "/user/plan",
@@ -99,7 +100,8 @@
         "from_seq": 1,
         "to_seq": 2,
         "step": "billing_failed",
-        "source_file": "file_c.py"
+        "source_file": "file_c.py",
+        "source_line": null
       },
       {
         "path": "/user/role",
@@ -111,7 +113,8 @@
         "from_seq": 1,
         "to_seq": 2,
         "step": "billing_failed",
-        "source_file": "file_c.py"
+        "source_file": "file_c.py",
+        "source_line": null
       }
     ]
   },

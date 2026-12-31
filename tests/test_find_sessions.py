@@ -39,6 +39,7 @@ def test_changed_and_step_find_the_one_bad_order(db: Path) -> None:
     assert ids(found) == ["sess_02"]
     (row,) = found["sessions"]
     assert row["match"] == {"from_seq": 1, "to_seq": 2, "step": "discounted", "source_file": "pricing.py",
+                            "source_line": None,
                             "path": "/total", "kind": "changed", "before": 30.0, "after": -20.0}
     assert found["scanned"] == 13 and found["more_to_scan"] is False
 

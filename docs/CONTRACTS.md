@@ -62,7 +62,8 @@ These contracts define DiffKitsune 1.1. Every rule here is covered by the test s
 - A duplicate and a conflict are different outcomes and must never be treated as the same.
 - The SDK must never crash the developer's application because DiffKitsune is unavailable.
 - The SDK returns an `unavailable` result for connection failures instead of raising an exception.
-- Failed, conflicting, and rejected events are not automatically retried.
+- Failed, conflicting, and rejected events are not automatically retried, except that a snapshot an older server rejects only for its `source_line` is sent once more without it.
+
 ## Diff Contract
 
 - Events are ordered only by `seq`, never by arrival time or database row order.
@@ -75,7 +76,7 @@ These contracts define DiffKitsune 1.1. Every rule here is covered by the test s
 - Changed paths use JSON Pointer format, such as `/user/role`.
 - Diff results are sorted first by `seq`, then alphabetically by path, so repeated runs return identical output.
 - The first mutation comes from the earliest transition (by `seq`) that has differences. Within that transition a `changed` or `type_changed` value is chosen before a `removed` field, and a `removed` field before an `added` one; ties go to the alphabetically lowest path. A changed array is ranked by the items that changed in it, so an array that only lost an item counts as a removal.
-- Every difference includes `path`, `kind`, `before`, `after`, `before_present`, `after_present`, `from_seq`, `to_seq`, destination step, and destination source file.
+- Every difference includes `path`, `kind`, `before`, `after`, `before_present`, `after_present`, `from_seq`, `to_seq`, destination step, and the destination source file and `source_line`. `source_line` is `null` when none was stored, and is never itself a difference.
 - Presence flags distinguish a missing field from a field whose JSON value is `null`. A missing side uses `null` as its placeholder value and has its presence flag set to `false`.
 - If a bounded result cannot contain every difference, it includes `truncated: true` and the number of omitted differences.
 - Sequence gaps are reported but DiffKitsune does not invent or reconstruct missing events.
@@ -115,6 +116,7 @@ These contracts define DiffKitsune 1.1. Every rule here is covered by the test s
   "to_seq": 2,
   "step": "billing_failed",
   "source_file": "billing.py",
+  "source_line": 42,
   "path": "/user/role",
   "kind": "type_changed",
   "before": "admin",
@@ -132,6 +134,8 @@ These contracts define DiffKitsune 1.1. Every rule here is covered by the test s
 - The payload root must be a JSON object after the conversion described below.
 - If `source_file` is omitted, the SDK records the direct caller's Python filename.
 - `source_file` may also be a function, method, class, module, `functools.partial` or callable object; the SDK then records the file that defines it (for a callable object, the file that defines its class). If no file can be found, as for a built-in, the caller's filename is recorded instead.
+- With `source_file` the SDK records `source_line`: the line of the `capture` call (its first line when it spans several), or, for a function or method given as `source_file` or decorated with `Trace.step`, the line its definition starts at, which is that of its first decorator. A path string, class, module or callable object has no line. When the caller's filename is recorded instead, so is the caller's line.
+- A server from 1.0 rejects `source_line` as an unknown field. The SDK then sends that one snapshot again without it, and leaves it out for the rest of that `Trace`. No other rejected snapshot is sent again.
 - `Trace.step(name=None)` is a decorator. After each call of the decorated function it captures the return value as one snapshot, with `name` as the step (the function's `__name__` when omitted; `@trace.step` without parentheses is the same) and the file that defines the function as `source_file`. A return value that converts to a JSON object is the payload; any other convertible value is captured as `{"return": value}`; a value that cannot be converted is not captured and uses no sequence number. The return value and any exception pass through unchanged, and nothing is captured when the function raises. Coroutine functions are awaited before the capture.
 - The SDK communicates only with the configured local DiffKitsune server.
 - Capture uses a short configurable timeout.
@@ -373,13 +377,14 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 - CLI query output comes from the same stored data and diff implementation used by MCP.
 - `diffkitsune up` on a port that is already in use exits with code 1 and one line on standard error that names the port and suggests `diffkitsune doctor` or `--port`.
 - `sessions` filters search the `--scan` most recent sessions (default 1,000, at most 10,000), newest first, and list up to `--limit` matches. `--name` keeps sessions whose name contains the text, ignoring case. `--changed` keeps sessions with a change at or under a path filter (see Path Filter), and `--step` keeps sessions with a change at that step; given together, one change must satisfy both. Filtered by change, each row adds the step, path and values of its first matching change. When older sessions were not searched, the output says so.
+- Where a source file is printed, on the terminal and in HTML pages, its stored line follows as `billing.py:42`. A snapshot without a line shows the file alone.
 - `diffkitsune diff` must identify the first mutation before listing later changes.
 - Unknown session IDs return a clear `not_found` result and a non-zero exit code.
 - Invalid arguments return a non-zero exit code.
 - Human-readable output is the default: a one-line summary, the first mutation, then each changed step with only the fields (and array items) that changed.
 - `diffkitsune diff SESSION_ID --verbose` lists every difference with complete before and after values.
 - `--json` on `diff` and `compare` prints the result object as indented JSON instead: the same object the MCP `diff_session` and `compare_sessions` tools return, without their response-size bound. A `not_found` result is printed the same way and exits with code 1.
-- `diffkitsune show SESSION_ID` lists each stored event's `seq`, step, creation time and source file. With `SEQ` it prints one header line and then that event's stored payload as indented JSON with sorted keys; `--path` prints only the value at an exact JSON Pointer (no `*`). An unknown session, `seq` or pointer is `not_found` with exit code 1. The database is opened read-only.
+- `diffkitsune show SESSION_ID` lists each stored event's `seq`, step, creation time, and source file and line. With `SEQ` it prints one header line and then that event's stored payload as indented JSON with sorted keys; `--path` prints only the value at an exact JSON Pointer (no `*`). An unknown session, `seq` or pointer is `not_found` with exit code 1. The database is opened read-only.
 - Output is coloured only when written to a terminal, and never when `NO_COLOR` is set.
 - Export formats other than the `view` HTML page, the `export` JSON document and `--json` results, interactive interfaces, color themes, search commands, and live tailing are unsupported.
 - Starting `diffkitsune mcp` must not start the HTTP server.
@@ -391,7 +396,7 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 
 - Events are paired by step name and occurrence: the k-th event named `auth` in A, by `seq`, is paired with the k-th event named `auth` in B. Pairs are listed in A's `seq` order.
 - Each pair's payloads are diffed with the diff rules above, A as `before` and B as `after`. A path filter applies as it does to `diff`.
-- The first divergence is the first pair with differences; within it, the difference is chosen as for the first mutation. It reports the step, both `seq` numbers and source files, the path, the kind, and both values with presence flags (`a_value`, `b_value`, `a_present`, `b_present`).
+- The first divergence is the first pair with differences; within it, the difference is chosen as for the first mutation. It reports the step, both `seq` numbers, source files and lines (`a_source_line`, `b_source_line`), the path, the kind, and both values with presence flags (`a_value`, `b_value`, `a_present`, `b_present`).
 - Events with no partner are listed as `only_in_a` or `only_in_b` with their `seq` and step.
 - The result status is `diverged`, `same` (every pair matches), or `not_found` with the `missing` session IDs. `not_found` exits with code 1.
 - At most `--max` differences are listed (default 1,000); `truncated` and `omitted` report the rest.
@@ -470,7 +475,7 @@ The MCP server exposes exactly four read-only tools:
 
 - Returns recent sessions with their ID, name, event count, and latest event time.
 - Accepts a bounded `limit`.
-- Accepts optional `changed`, `step` and `name` filters with the same meaning as `diffkitsune sessions`; filtered rows carry a `match` object with `from_seq`, `to_seq`, `step`, `source_file`, `path`, `kind`, `before` and `after`. An invalid `changed` filter returns `rejected` with error `invalid_path`.
+- Accepts optional `changed`, `step` and `name` filters with the same meaning as `diffkitsune sessions`; filtered rows carry a `match` object with `from_seq`, `to_seq`, `step`, `source_file`, `source_line`, `path`, `kind`, `before` and `after`. An invalid `changed` filter returns `rejected` with error `invalid_path`.
 - Default limit: `20`.
 - Maximum limit: `100`.
 
@@ -490,7 +495,7 @@ The MCP server exposes exactly four read-only tools:
 ### `show_session`
 
 - Requires `session_id`; accepts an optional `seq` and, with a `seq`, an optional exact JSON Pointer `path` (no wildcards).
-- Without `seq`, returns the session's name and its steps in `seq` order, each with `seq`, `step`, `source_file` and `created_at_utc`, cut to the row and byte limits with `truncated` and `omitted`.
+- Without `seq`, returns the session's name and its steps in `seq` order, each with `seq`, `step`, `source_file`, `source_line` and `created_at_utc`, cut to the row and byte limits with `truncated` and `omitted`.
 - With `seq`, reads only that event, so any step can be reached however long the session is, and returns the stored, already redacted payload at that step, or the value at `path` inside it. A value whose response would exceed 256 KiB is replaced by `null` with `value_omitted: true` and a message to ask for a smaller part with `path`.
 - An unknown session returns `not_found`; an unknown `seq` or a `path` that leads nowhere returns `not_found` with error `seq_not_found` or `path_not_found`. A negative or non-integer `seq` is `rejected` with `invalid_seq`; a `path` without a `seq` is `rejected` with `path_needs_seq`; a `path` that does not start with `/` is `rejected` with `invalid_path`.
 

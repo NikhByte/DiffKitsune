@@ -32,7 +32,7 @@ def test_with_seq_returns_the_stored_payload(db: Path) -> None:
     result = mcp_server.show_session_tool(db, "sess_s", seq=1)
 
     assert result == {"status": "ok", "session_id": "sess_s", "seq": 1, "step": "billing",
-                      "source_file": "app.py", "path": "",
+                      "source_file": "app.py", "source_line": None, "path": "",
                       "value": {"user": {"role": None, "a/b": 1}, "items": [10, 20, 30]}}
 
 

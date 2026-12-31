@@ -39,6 +39,20 @@ def _caller_source_file(depth: int) -> str:
     return _display_path(sys._getframe(depth + 1).f_code.co_filename)
 
 
+def _caller_source_line(depth: int) -> int | None:
+    """The line being run in the frame `depth` levels above the caller of this function."""
+    return sys._getframe(depth + 1).f_lineno or None
+
+
+def _object_source_line(obj: Any) -> int | None:
+    """The first line of a function or method (its first decorator, if any), else None."""
+    while isinstance(obj, functools.partial):
+        obj = obj.func
+    if inspect.ismethod(obj):
+        obj = obj.__func__
+    return obj.__code__.co_firstlineno or None if inspect.isfunction(obj) else None
+
+
 def _object_source_file(obj: Any) -> str | None:
     """Name the file a function, method, class or module is defined in, or None."""
     while isinstance(obj, functools.partial):
@@ -146,6 +160,7 @@ class Trace:
         self._next_seq = 0
         self._lock = threading.Lock()
         self._warned: set[str] = set()  # the kinds of problem already reported
+        self._send_line = True  # False once the server turns out to predate source_line
         self._recorded = 0  # captures the server stored or already had
         # An empty ProxyHandler makes sure local captures never go through a proxy.
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -167,27 +182,35 @@ class Trace:
 
         source_file defaults to the calling file. It may be a path string, or
         a function, method, class, module or callable object, in which case
-        the file that defines it is recorded.
+        the file that defines it is recorded. The line of the call, or of the
+        function given as source_file, is recorded with it.
         """
         try:
             if source_file is None:
-                source_file = _caller_source_file(1)
-            elif not isinstance(source_file, str):
+                source_file, source_line = _caller_source_file(1), _caller_source_line(1)
+            elif isinstance(source_file, str):
+                source_line = None
+            else:
                 # A function, method, class or module: record where it is defined.
-                source_file = _object_source_file(source_file) or _caller_source_file(1)
+                defined = source_file
+                source_file, source_line = _object_source_file(defined), _object_source_line(defined)
+                if source_file is None:
+                    source_file, source_line = _caller_source_file(1), _caller_source_line(1)
             try:
                 converted = _to_json(payload)
             except (_Unsupported, RecursionError):
                 return self._local_rejection("invalid_payload", "payload is not JSON-serializable")
             if not isinstance(converted, dict):
                 return self._local_rejection("invalid_payload", "payload must be a JSON object")
-            return self._capture_json(step, converted, source_file)
+            return self._capture_json(step, converted, source_file, source_line)
         except Exception:
             # Last line of defence: DiffKitsune must never break the host program.
             return {"status": UNAVAILABLE, "session_id": self.session_id, "seq": None,
                     "error": "client_error"}
 
-    def _capture_json(self, step: str, converted: dict, source_file: str) -> dict[str, Any]:
+    def _capture_json(
+        self, step: str, converted: dict, source_file: str, source_line: int | None
+    ) -> dict[str, Any]:
         """Send a payload that is already a converted JSON object."""
         try:
             try:
@@ -197,17 +220,25 @@ class Trace:
 
             # Serialize the payload before taking a seq, so a bad payload uses none.
             seq = self._allocate_seq()
-            envelope = json.dumps(
-                {
-                    "session_id": self.session_id,
-                    "session_name": self.name,
-                    "seq": seq,
-                    "step": step,
-                    "source_file": source_file,
-                }
-            )
-            body = (envelope[:-1] + ',"payload":' + payload_json + "}").encode("utf-8")
-            return self._send(body, seq)
+            envelope = {
+                "session_id": self.session_id,
+                "session_name": self.name,
+                "seq": seq,
+                "step": step,
+                "source_file": source_file,
+            }
+
+            def body(fields: dict[str, Any]) -> bytes:
+                return (json.dumps(fields)[:-1] + ',"payload":' + payload_json + "}").encode("utf-8")
+
+            if source_line is None or not self._send_line:
+                return self._send(body(envelope), seq)
+            result = self._send(body({**envelope, "source_line": source_line}), seq)
+            if result["status"] == REJECTED and result["error"] == "unknown_field":
+                # A 1.0 server stored nothing because it does not know source_line.
+                self._send_line = False
+                result = self._send(body(envelope), seq)
+            return result
         except Exception:
             # Last line of defence: DiffKitsune must never break the host program.
             return {"status": UNAVAILABLE, "session_id": self.session_id, "seq": None,
@@ -222,7 +253,8 @@ class Trace:
 
         A return value that converts to a JSON object is the payload; any
         other value is captured as {"return": value}. The file that defines
-        the function is recorded as source_file. The function's result and
+        the function is recorded as source_file, with the line its definition
+        starts at. The function's result and
         exceptions pass through unchanged; when it raises, nothing is captured.
         Coroutine functions are supported.
         """
@@ -233,13 +265,15 @@ class Trace:
 
         def decorate(func: Any) -> Any:
             step_name = name or getattr(func, "__name__", None) or "step"
-            source_file = _object_source_file(func) or _caller_source_file(1)
+            source_file, source_line = _object_source_file(func), _object_source_line(func)
+            if source_file is None:
+                source_file, source_line = _caller_source_file(1), _caller_source_line(1)
 
             if inspect.iscoroutinefunction(func):
                 @functools.wraps(func)
                 async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
                     result = await func(*args, **kwargs)
-                    self._capture_return(step_name, result, source_file)
+                    self._capture_return(step_name, result, source_file, source_line)
                     return result
 
                 return async_wrapper
@@ -247,14 +281,16 @@ class Trace:
             @functools.wraps(func)
             def wrapper(*args: Any, **kwargs: Any) -> Any:
                 result = func(*args, **kwargs)
-                self._capture_return(step_name, result, source_file)
+                self._capture_return(step_name, result, source_file, source_line)
                 return result
 
             return wrapper
 
         return decorate
 
-    def _capture_return(self, step: str, value: Any, source_file: str) -> dict[str, Any]:
+    def _capture_return(
+        self, step: str, value: Any, source_file: str, source_line: int | None
+    ) -> dict[str, Any]:
         """Capture a return value, wrapping anything but a JSON object as {"return": value}."""
         try:
             try:
@@ -263,7 +299,7 @@ class Trace:
                 return self._local_rejection("invalid_payload", "return value is not JSON-serializable")
             if not isinstance(converted, dict):
                 converted = {"return": converted}
-            return self._capture_json(step, converted, source_file)
+            return self._capture_json(step, converted, source_file, source_line)
         except Exception:
             return {"status": UNAVAILABLE, "session_id": self.session_id, "seq": None,
                     "error": "client_error"}

@@ -220,7 +220,7 @@ def show_session_tool(
         return not_found
 
     if seq is None:
-        steps = [{key: event[key] for key in ("seq", "step", "source_file", "created_at_utc")}
+        steps = [{key: event[key] for key in ("seq", "step", "source_file", "source_line", "created_at_utc")}
                  for event in events]
         response: dict[str, Any] = {"status": "ok", "session_id": session_id,
                                     "session_name": events[0]["session_name"], "steps": steps,
@@ -239,7 +239,7 @@ def show_session_tool(
     if not found:
         return {**not_found, "error": "path_not_found", "message": f"seq {seq} has nothing at {path}"}
     response = {"status": "ok", "session_id": session_id, "seq": seq, "step": event["step"],
-                "source_file": event["source_file"], "path": path or "", "value": value}
+                "source_file": event["source_file"], "source_line": event["source_line"], "path": path or "", "value": value}
     if _size(response) > MAX_RESPONSE_BYTES:
         response.update(value=None, value_omitted=True,
                         message="the value is over 256 KiB; ask for a smaller part with path")
@@ -275,7 +275,7 @@ def build_server(db_path: str | Path):
         from_seq: int | None = None,
         to_seq: int | None = None,
     ) -> dict[str, Any]:
-        """Show where a session's payload first changed (step, source file, path, before/after) and every later difference, ordered by seq. Optional path: a JSON Pointer such as /rows/*/amount to keep only changes at or under it (* matches any one segment). Optional ignore: JSON Pointers such as /created_at or /items/*/id to leave out of every payload before comparing. Optional from_seq and to_seq: compare only events in that inclusive seq range, useful for long sessions."""
+        """Show where a session's payload first changed (step, source file and line, path, before/after) and every later difference, ordered by seq. Optional path: a JSON Pointer such as /rows/*/amount to keep only changes at or under it (* matches any one segment). Optional ignore: JSON Pointers such as /created_at or /items/*/id to leave out of every payload before comparing. Optional from_seq and to_seq: compare only events in that inclusive seq range, useful for long sessions."""
         return diff_session_tool(db_path, session_id, path=path, ignore=ignore,
                                  from_seq=from_seq, to_seq=to_seq)
 
@@ -288,7 +288,7 @@ def build_server(db_path: str | Path):
 
     @server.tool(annotations=read_only)
     def show_session(session_id: str, seq: int | None = None, path: str | None = None) -> dict[str, Any]:
-        """Without seq: list a session's steps (seq, step, source file, time). With seq: return the payload stored at that step, already redacted; add path (an exact JSON Pointer such as /user/role) to return only that part."""
+        """Without seq: list a session's steps (seq, step, source file and line, time). With seq: return the payload stored at that step, already redacted; add path (an exact JSON Pointer such as /user/role) to return only that part."""
         return show_session_tool(db_path, session_id, seq, path)
 
     return server

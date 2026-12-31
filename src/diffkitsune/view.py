@@ -87,17 +87,17 @@ def _change(change: dict[str, Any]) -> str:
             f'<span class="path">{_e(change["path"])}</span><span class="val">{value}</span></li>')
 
 
-def _heading(label: str, from_seq: int, to_seq: int, step: str, source_file: str | None) -> str:
+def _heading(label: str, from_seq: int, to_seq: int, step: str, place: str) -> str:
     prefix = f"{label} " if label else ""
     return (f'<h2>{prefix}<span class="seq">seq {from_seq} → {to_seq}</span>'
             f'<span class="step">{_e(step)}</span>'
-            f'<span class="file">{_e(source_file or "(unknown file)")}</span></h2>')
+            f'<span class="file">{_e(place)}</span></h2>')
 
 
 def render(result: dict[str, Any], events: list[dict[str, Any]]) -> str:
     """Build the page for a diff result and the session's stored events."""
     # Imported here so the CLI module stays the only place that imports this one.
-    from diffkitsune.cli import _changes, _expand, _range_text
+    from diffkitsune.cli import _changes, _expand, _place, _range_text
 
     session_id = result["session_id"]
     session_name = events[0]["session_name"] if events else "(unnamed)"
@@ -135,14 +135,14 @@ def render(result: dict[str, Any], events: list[dict[str, Any]]) -> str:
             f'<section class="first" data-seq="{result["from_seq"]}-{result["to_seq"]}" '
             f'data-step="{_e(result["step"])}" data-path="{_e(result["path"])}">'
             + _heading("▶ First mutation", result["from_seq"], result["to_seq"],
-                       result["step"], result["source_file"])
+                       result["step"], _place(result))
             + f"<ul>{_change(first[0])}</ul></section>"
         )
-        for (from_seq, to_seq, step, source_file), changes in groups.items():
+        for (from_seq, to_seq, step, place), changes in groups.items():
             payload = json.dumps(payloads.get(to_seq), ensure_ascii=False, sort_keys=True, indent=2)
             parts.append(
                 '<section class="step-changes">'
-                + _heading("", from_seq, to_seq, step, source_file)
+                + _heading("", from_seq, to_seq, step, place)
                 + "<ul>" + "".join(_change(change) for change in changes) + "</ul>"
                 + f"<details><summary>Full payload at seq {to_seq}</summary>"
                 + f"<pre>{_e(payload)}</pre></details></section>"
@@ -176,11 +176,12 @@ def _page(title: str, id_html: str, meta: str, parts: list[str]) -> str:
 
 
 def _pair_heading(label: str, pair: dict[str, Any]) -> str:
+    from diffkitsune.cli import _pair_places
+
     prefix = f"{label} " if label else ""
-    files = sorted({pair["a_source_file"] or "(unknown file)", pair["b_source_file"] or "(unknown file)"})
     return (f'<h2>{prefix}<span class="step">{_e(pair["step"])}</span>'
             f'<span class="seq">A seq {pair["a_seq"]} · B seq {pair["b_seq"]}</span>'
-            f'<span class="file">{_e(" / ".join(files))}</span></h2>')
+            f'<span class="file">{_e(" / ".join(_pair_places(pair)))}</span></h2>')
 
 
 def _folded(label: str, payload: Any) -> str:

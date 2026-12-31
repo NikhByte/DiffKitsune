@@ -83,6 +83,7 @@ def compare_sessions(
             first = {
                 "step": a["step"], "a_seq": a["seq"], "b_seq": b["seq"],
                 "a_source_file": a.get("source_file"), "b_source_file": b.get("source_file"),
+                "a_source_line": a.get("source_line"), "b_source_line": b.get("source_line"),
                 "path": pick["path"], "kind": pick["kind"],
                 "a_value": pick["before"], "b_value": pick["after"],
                 "a_present": pick["before_present"], "b_present": pick["after_present"],
@@ -93,6 +94,7 @@ def compare_sessions(
         omitted += len(differences) - len(kept)
         listed.append({"step": a["step"], "a_seq": a["seq"], "b_seq": b["seq"],
                        "a_source_file": a.get("source_file"), "b_source_file": b.get("source_file"),
+                       "a_source_line": a.get("source_line"), "b_source_line": b.get("source_line"),
                        "differences": kept})
 
     result: dict[str, Any] = {

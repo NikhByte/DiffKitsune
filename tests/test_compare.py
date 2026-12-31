@@ -27,7 +27,8 @@ def test_first_divergence_names_the_step_and_both_values() -> None:
     assert result["status"] == "diverged"
     assert result["first_divergence"] == {
         "step": "billing", "a_seq": 2, "b_seq": 2, "a_source_file": "billing.py",
-        "b_source_file": "billing.py", "path": "/paid", "kind": "changed",
+        "b_source_file": "billing.py", "a_source_line": None, "b_source_line": None,
+        "path": "/paid", "kind": "changed",
         "a_value": True, "b_value": False, "a_present": True, "b_present": True,
     }
     assert [p["step"] for p in result["pairs"]] == ["received", "auth", "billing"]

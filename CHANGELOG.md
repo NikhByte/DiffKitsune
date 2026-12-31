@@ -5,6 +5,12 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ## 1.1.0 - Unreleased
 
+### Added
+
+- Every snapshot records the line it was taken at, and `diff`, `compare`,
+  `show` and the HTML pages print it as `billing.py:42`. JSON and MCP results
+  gain `source_line` next to `source_file`. A moved line is never a change.
+
 ### Changed
 
 - The database has a new schema version, 2, with a `source_line` column.

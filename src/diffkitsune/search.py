@@ -56,5 +56,6 @@ def find_sessions(
         match = next((d for d in result["differences"] if step is None or d["step"] == step), None)
         if match is not None:
             found.append({**row, "match": {key: match[key] for key in (
-                "from_seq", "to_seq", "step", "source_file", "path", "kind", "before", "after")}})
+                "from_seq", "to_seq", "step", "source_file", "source_line", "path", "kind",
+                "before", "after")}})
     return {"sessions": found, "scanned": len(candidates), "more_to_scan": more_to_scan}

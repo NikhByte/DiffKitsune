@@ -323,6 +323,19 @@ class _Style:
         return f"\033[{codes}m{text}\033[0m"
 
 
+def _place(item: dict[str, Any], unknown: str = "(unknown file)", side: str = "") -> str:
+    """Where a snapshot was taken, as file.py:42, or just the file when no line is stored."""
+    source_file, line = item[f"{side}source_file"], item[f"{side}source_line"]
+    if not source_file:
+        return unknown
+    return source_file if line is None else f"{source_file}:{line}"
+
+
+def _pair_places(pair: dict[str, Any]) -> list[str]:
+    """A's place, then B's when it is a different one."""
+    return list(dict.fromkeys((_place(pair, side="a_"), _place(pair, side="b_"))))
+
+
 def _expand(difference: dict[str, Any]) -> list[dict[str, Any]]:
     """Split a changed array into the items that changed, for display."""
     return expand_arrays(difference)
@@ -333,7 +346,7 @@ def _changes(differences: list[dict[str, Any]]) -> dict[tuple, list[dict[str, An
     groups: dict[tuple, list[dict[str, Any]]] = {}
     for difference in differences:
         key = (difference["from_seq"], difference["to_seq"], difference["step"],
-               difference["source_file"] or "(unknown file)")
+               _place(difference))
         groups.setdefault(key, []).extend(_expand(difference))
     for changes in groups.values():
         changes.sort(key=lambda change: (FIRST_MUTATION_RANK[change["kind"]], change["path"]))
@@ -407,7 +420,7 @@ def _show(args: argparse.Namespace, db_path, out: TextIO) -> int:
         print(f"{'SEQ':>{seq_width}}  {'STEP':<{step_width}}  {'CREATED (UTC)':<24}  FILE", file=out)
         for event in events:
             print(f"{event['seq']:>{seq_width}}  {event['step']:<{step_width}}  "
-                  f"{event['created_at_utc']:<24}  {event['source_file'] or '(unknown file)'}", file=out)
+                  f"{event['created_at_utc']:<24}  {_place(event)}", file=out)
         return EXIT_OK
     event = next((event for event in events if event["seq"] == args.seq), None)
     if event is None:
@@ -418,7 +431,7 @@ def _show(args: argparse.Namespace, db_path, out: TextIO) -> int:
         print(f"not_found: seq {args.seq} has nothing at {args.path}", file=out)
         return EXIT_NOT_FOUND
     style = _Style(out)
-    parts = [f"seq {event['seq']}", event["step"], event["source_file"] or "(unknown file)"]
+    parts = [f"seq {event['seq']}", event["step"], _place(event)]
     if args.path:
         parts.append(args.path)
     print(style(f"{event['session_name']}  {args.session_id}  " + f" {style.dot} ".join(parts), "dim"),
@@ -445,8 +458,7 @@ def _print_compare(result: dict[str, Any], name_a: str, name_b: str, out: TextIO
     print(style(f" {style.dot} ".join(summary), "dim"), file=out)
 
     def where(pair: dict[str, Any]) -> str:
-        files = {pair["a_source_file"] or "(unknown file)", pair["b_source_file"] or "(unknown file)"}
-        return " / ".join(sorted(files))
+        return " / ".join(_pair_places(pair))
 
     if result["status"] == "same":
         print("same: every paired step has the same payload", file=out)
@@ -519,15 +531,15 @@ def _print_diff(result: dict[str, Any], session_name: str | None, event_count: i
         print(f"{style(style.mark + ' First mutation', 'yellow', 'bold')}  "
               f"{style(seqs, 'dim')}  "
               f"{style(result['step'], 'bold')}  "
-              f"{style(result['source_file'] or '(unknown file)', 'dim')}", file=out)
+              f"{style(_place(result), 'dim')}", file=out)
         print("    " + _change_line(first[0], width, style), file=out)
         print("", file=out)
         seq_width = max(len(f"{key[0]} {style.arrow} {key[1]}") for key in groups)
         step_width = max(len(key[2]) for key in groups)
-        for (from_seq, to_seq, step, source_file), changes in groups.items():
+        for (from_seq, to_seq, step, place), changes in groups.items():
             seqs = f"{from_seq} {style.arrow} {to_seq}".rjust(seq_width)
             print(f"{style(seqs, 'dim')}  {style(step.ljust(step_width), 'bold')}  "
-                  f"{style(source_file, 'dim')}", file=out)
+                  f"{style(place, 'dim')}", file=out)
             for change in changes:
                 print("    " + _change_line(change, width, style), file=out)
         if result["truncated"]:
@@ -568,7 +580,7 @@ def _print_diff_verbose(result: dict[str, Any], session_name: str | None, out: T
         print("", file=out)
         print("First mutation", file=out)
         print(f"  step:    {result['step']}", file=out)
-        print(f"  file:    {result['source_file'] or '(unknown)'}", file=out)
+        print(f"  file:    {_place(result, '(unknown)')}", file=out)
         print(f"  seq:     {result['from_seq']} -> {result['to_seq']}", file=out)
         print(f"  path:    {result['path']}", file=out)
         print(f"  kind:    {result['kind']}", file=out)
@@ -583,7 +595,7 @@ def _print_diff_verbose(result: dict[str, Any], session_name: str | None, out: T
                 transition = key
                 print(
                     f"  seq {key[0]} -> {key[1]}  {difference['step']}  "
-                    f"({difference['source_file'] or 'unknown file'})",
+                    f"({_place(difference, 'unknown file')})",
                     file=out,
                 )
             print(

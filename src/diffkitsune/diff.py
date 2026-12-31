@@ -130,7 +130,7 @@ def _expand_arrays(difference: dict[str, Any], levels: int) -> list[dict[str, An
     if (levels == 0 or difference["kind"] != CHANGED
             or not (isinstance(before, list) and isinstance(after, list))):
         return [difference]
-    meta = {key: difference[key] for key in ("from_seq", "to_seq", "step", "source_file")
+    meta = {key: difference[key] for key in ("from_seq", "to_seq", "step", "source_file", "source_line")
             if key in difference}
     path = difference["path"]
     parts: list[dict[str, Any]] = []
@@ -328,6 +328,7 @@ def diff_session(
                 to_seq=current["seq"],
                 step=current["step"],
                 source_file=current.get("source_file"),
+                source_line=current.get("source_line"),
             )
             differences.append(difference)
 
@@ -360,6 +361,7 @@ def diff_session(
         "to_seq": first["to_seq"],
         "step": first["step"],
         "source_file": first["source_file"],
+        "source_line": first["source_line"],
         "path": first["path"],
         "kind": first["kind"],
         "before": first["before"],
