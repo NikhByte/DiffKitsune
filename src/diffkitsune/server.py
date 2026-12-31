@@ -202,6 +202,9 @@ def run(db_path: str | Path, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT)
         logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
         # uvicorn does not announce sockets it was handed, so say where we listen.
         logger.info("listening on http://%s:%d (press Ctrl+C to quit)", host, sock.getsockname()[1])
+        logger.info('only programs that pass url="http://%s:%d" to Trace use this server; the others save '
+                    "to their own DIFFKITSUNE_DB with their own DIFFKITSUNE_REDACT_KEYS",
+                    host, sock.getsockname()[1])
         uvicorn.Server(uvicorn.Config(app, host=host, port=port)).run(sockets=[sock])
     except KeyboardInterrupt:
         pass  # Ctrl+C: uvicorn has already shut down cleanly, then raises it again

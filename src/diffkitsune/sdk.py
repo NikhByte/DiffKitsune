@@ -23,7 +23,6 @@ import uuid
 from typing import Any
 from urllib.parse import urlsplit
 
-DEFAULT_URL = "http://127.0.0.1:8420"
 DEFAULT_TIMEOUT = 0.25
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 MAX_SOURCE_FILE_LENGTH = 500
@@ -185,6 +184,10 @@ def _describe(error: BaseException, wait: float) -> tuple[str, str]:
     return "client_error", type(error).__name__
 
 
+def _switched_on(variable: str) -> bool:
+    return os.environ.get(variable, "") not in ("", "0")
+
+
 class Trace:
     """One debugging session: a random session ID and its own seq counter.
 
@@ -252,6 +255,8 @@ class Trace:
         function given as source_file, is recorded with it.
         """
         try:
+            if _switched_on("DIFFKITSUNE_DISABLED"):
+                return self._disabled()
             if source_file is None:
                 source_file, source_line = _caller_source_file(1), _caller_source_line(1)
             elif isinstance(source_file, str):
@@ -360,6 +365,8 @@ class Trace:
     ) -> dict[str, Any]:
         """Capture a return value, wrapping anything but a JSON object as {"return": value}."""
         try:
+            if _switched_on("DIFFKITSUNE_DISABLED"):
+                return self._disabled()
             try:
                 converted = _to_json(value)
             except (_Unsupported, RecursionError):
@@ -377,13 +384,17 @@ class Trace:
             if kind in self._warned:
                 return
             self._warned.add(kind)
-        if os.environ.get("DIFFKITSUNE_QUIET", "") not in ("", "0"):
+        if _switched_on("DIFFKITSUNE_QUIET"):
             return
         try:
             sys.stderr.write(f"diffkitsune: {message}\n")
             sys.stderr.flush()
         except Exception:
             pass
+
+    def _disabled(self) -> dict[str, Any]:
+        return {"status": UNAVAILABLE, "session_id": self.session_id, "seq": None,
+                "error": "disabled", "message": "DIFFKITSUNE_DISABLED is set; nothing is recorded"}
 
     def _local_rejection(self, code: str, message: str) -> dict[str, Any]:
         return {"status": REJECTED, "session_id": self.session_id, "seq": None,

@@ -32,7 +32,7 @@ def _count(number: int, noun: str) -> str:
 def _database(db_path: Path, source: str) -> dict[str, Any]:
     where = f"{db_path} (from {source})"
     if not db_path.exists():
-        return _check(INFO, "database", f"{where}: not created yet; `diffkitsune up` creates it")
+        return _check(INFO, "database", f"{where}: not created yet; the first snapshot creates it")
     try:
         with closing(storage.connect(db_path, read_only=True)) as connection:
             version = storage.schema_version(connection)
@@ -72,9 +72,7 @@ def _server(port: int) -> dict[str, Any]:
         if isinstance(error, (TimeoutError, ValueError)) or "timed out" in str(error):
             return _check(WARN, "server", f"something at {url} did not answer like DiffKitsune",
                           "stop that program, or run diffkitsune up --port N and Trace(name, url=...)")
-        return _check(WARN, "server", f"nothing answering at {url}; captures are not being recorded",
-                      f"start it with: diffkitsune up --port {port}" if port != 8420
-                      else "start it with: diffkitsune up")
+        return _check(INFO, "server", f"none at {url}; only Trace(name, url=...) needs one")
     if reply != {"status": "ok", "database": "ready"}:
         return _check(WARN, "server", f"something at {url} did not answer like DiffKitsune",
                       "stop that program, or run diffkitsune up --port N and Trace(name, url=...)")
@@ -88,11 +86,14 @@ def run_checks(db_path: Path, db_source: str, port: int, env: Mapping[str, str])
                  + (f"extra keys from DIFFKITSUNE_REDACT_KEYS: {', '.join(extra)}" if extra
                     else "no extra keys"))
     quiet = env.get("DIFFKITSUNE_QUIET", "") not in ("", "0")
-    warning = ("off (DIFFKITSUNE_QUIET is set): a stopped server will not be reported" if quiet
-               else "on: the SDK says once when it cannot reach the server")
+    warning = ("off (DIFFKITSUNE_QUIET is set): snapshots that cannot be recorded are not reported" if quiet
+               else "on: each Trace says once when it cannot record a snapshot")
+    disabled = env.get("DIFFKITSUNE_DISABLED", "") not in ("", "0")
+    recording = "off (DIFFKITSUNE_DISABLED is set): no snapshot is recorded" if disabled else "on"
     return [
         _database(db_path, db_source),
         _server(port),
+        _check(INFO, "recording", recording),
         _check(INFO, "redaction", redaction),
         _check(INFO, "warning", warning),
     ]

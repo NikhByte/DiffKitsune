@@ -14,8 +14,14 @@ All notable changes to DiffKitsune are listed here. Versions follow
   `show` and the HTML pages print it as `billing.py:42`. JSON and MCP results
   gain `source_line` next to `source_file`. A moved line is never a change.
 
+- `DIFFKITSUNE_DISABLED=1` turns recording off without changing your code, and
+  `diffkitsune doctor` shows whether it is set.
+
 ### Changed
 
+- The pytest fixture saves without a server too, unless `--diffkitsune-url` or
+  `diffkitsune_url` names one.
+- `diffkitsune doctor` no longer warns when no server is running.
 - `Trace(name)` no longer looks for a server at `http://127.0.0.1:8420`. If
   you run `diffkitsune up` with `--db` or `DIFFKITSUNE_REDACT_KEYS`, set
   `DIFFKITSUNE_DB` and `DIFFKITSUNE_REDACT_KEYS` for your program too, or pass

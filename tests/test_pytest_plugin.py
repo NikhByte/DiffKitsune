@@ -109,10 +109,24 @@ def test_long_test_ids_keep_their_end(pytester: pytest.Pytester, server) -> None
     assert event["session_name"].endswith("y]")
 
 
-def test_plugin_default_url_matches_the_sdk() -> None:
-    from diffkitsune import pytest_plugin, sdk
+def test_without_a_url_the_fixture_saves_directly(pytester: pytest.Pytester, private_database: Path) -> None:
+    pytester.makepyfile(FAILING_TEST)
+    result = pytester.runpytest_subprocess()
+    result.assert_outcomes(failed=1)
+    result.stdout.fnmatch_lines(["2 snapshots recorded. See what changed:"])
+    events = storage.read_session_events(private_database, _session_line(result.stdout.str()))
+    assert [e["source_line"] for e in events] == [3, 4]
 
-    assert pytest_plugin.DEFAULT_URL == sdk.DEFAULT_URL
+
+def test_the_off_switch_records_nothing(
+    pytester: pytest.Pytester, private_database: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("DIFFKITSUNE_DISABLED", "1")
+    pytester.makepyfile(FAILING_TEST)
+    result = pytester.runpytest_subprocess()
+    result.assert_outcomes(failed=1)
+    assert "diffkitsune diff" not in result.stdout.str()
+    assert not private_database.parent.exists()
 
 
 def test_package_attributes() -> None:

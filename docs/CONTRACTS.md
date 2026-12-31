@@ -162,7 +162,12 @@ These contracts define DiffKitsune 1.1. Every rule here is covered by the test s
 - Installing DiffKitsune registers a pytest plugin. It changes nothing for tests that do not use its fixture.
 - The `diffkitsune_trace` fixture gives each test its own `Trace`, named after the test's node ID. A node ID over 100 characters keeps its last 99, after a leading `…`.
 - When a test that used the fixture fails in its call phase and at least one of its captures was stored (or was a duplicate), the failure report gains a `diffkitsune` section with the number of snapshots and the `diffkitsune diff SESSION_ID` command for that session.
-- The server URL comes from `--diffkitsune-url`, then the `diffkitsune_url` ini option, then the default `http://127.0.0.1:8420`. The URL rules of `Trace` apply.
+- The server URL comes from `--diffkitsune-url`, then the `diffkitsune_url` ini option, and the URL rules of `Trace` apply. With neither, the fixture saves directly.
+
+### Off Switch
+
+- Setting `DIFFKITSUNE_DISABLED` to any non-empty value other than `0` turns recording off, with or without a `url`. Each capture then returns `unavailable` with error `disabled`, uses no sequence number, writes no file and no warning, and contacts no server. Decorated functions run as usual.
+- It is read at every capture.
 
 ### Payload Conversion
 
@@ -392,6 +397,7 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 | `diffkitsune mcp` | Start the separate read-only MCP stdio process |
 
 - CLI query output comes from the same stored data and diff implementation used by MCP.
+- `diffkitsune up` logs its address when it starts, and that only programs that pass that `url` to `Trace` use it.
 - `diffkitsune up` on a port that is already in use exits with code 1 and one line on standard error that names the port and suggests `diffkitsune doctor` or `--port`.
 - `sessions` filters search the `--scan` most recent sessions (default 1,000, at most 10,000), newest first, and list up to `--limit` matches. `--name` keeps sessions whose name contains the text, ignoring case. `--changed` keeps sessions with a change at or under a path filter (see Path Filter), and `--step` keeps sessions with a change at that step; given together, one change must satisfy both. Filtered by change, each row adds the step, path and values of its first matching change. When older sessions were not searched, the output says so.
 - Where a source file is printed, on the terminal and in HTML pages, its stored line follows as `billing.py:42`. A snapshot without a line shows the file alone.
@@ -479,8 +485,8 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 `diffkitsune doctor [--port PORT]` checks the local setup and prints one line per check: a level (`ok`, `info`, `warn` or `fail`), the check's name and a message, followed by a `→` line with a fix when there is one.
 
 - `database`: the resolved path and where it came from (`--db`, `DIFFKITSUNE_DB` or `default`). A missing file is `info` and is not created. A file that opens read-only reports its session and event counts and its schema version as `ok`; a schema version newer than DiffKitsune understands is `fail`. A file that is not a SQLite database, or cannot be read, is `fail`.
-- `server`: asks `GET /health` on `127.0.0.1:PORT` (default 8420) with a 0.5-second timeout and no proxy. A healthy DiffKitsune server is `ok`. Nothing listening, a `503`, or a program that does not answer like DiffKitsune is `warn` with a fix.
-- `redaction` and `warning` are `info`: the number of built-in keys, the extra keys from `DIFFKITSUNE_REDACT_KEYS`, and whether `DIFFKITSUNE_QUIET` turns the unreachable-server warning off.
+- `server`: asks `GET /health` on `127.0.0.1:PORT` (default 8420) with a 0.5-second timeout and no proxy. A healthy DiffKitsune server is `ok`. Nothing listening is `info`, because only a `Trace` with a `url` needs a server. A `503`, or a program that does not answer like DiffKitsune, is `warn` with a fix.
+- `recording`, `redaction` and `warning` are `info`: whether `DIFFKITSUNE_DISABLED` turns recording off, the number of built-in keys, the extra keys from `DIFFKITSUNE_REDACT_KEYS`, and whether `DIFFKITSUNE_QUIET` turns the warnings about unrecorded snapshots off.
 - The first line names the DiffKitsune and Python versions.
 - Doctor never writes to the database and never starts a server. It exits with code 1 when any check is `fail`, otherwise 0.
 
@@ -537,6 +543,7 @@ The MCP server exposes exactly four read-only tools:
 | Port | `8420` | Valid TCP port |
 | Database path | `~/.diffkitsune/diffkitsune.db` | Local per-user path |
 | SDK timeout | `0.25` seconds | Must be positive |
+| `DIFFKITSUNE_DISABLED` | Not set | Turns recording off (see Off Switch) |
 | Request limit | `262144` bytes | Fixed |
 | Required operating system | Linux | Other systems are not tested |
 

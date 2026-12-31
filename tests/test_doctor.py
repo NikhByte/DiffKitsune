@@ -44,11 +44,11 @@ def test_healthy_setup(db: Path) -> None:
     assert checks["warning"]["message"].startswith("on")
 
 
-def test_server_down_is_a_warning_with_a_fix(db: Path) -> None:
+def test_no_server_is_only_information(db: Path) -> None:
     server = by_name(run_checks(db, "default", free_port(), env={}))["server"]
 
-    assert server["level"] == "warn"
-    assert server["fix"].startswith("start it with: diffkitsune up")
+    assert server["level"] == "info" and server["fix"] is None
+    assert "only Trace(name, url=...) needs one" in server["message"]
 
 
 def test_something_else_on_the_port(db: Path) -> None:
@@ -91,6 +91,12 @@ def test_environment_settings_are_reported(db: Path) -> None:
 
     assert "extra keys from DIFFKITSUNE_REDACT_KEYS: pin, ssn" in checks["redaction"]["message"]
     assert checks["warning"]["message"].startswith("off")
+    assert checks["recording"]["message"] == "on"
+
+
+def test_the_off_switch_is_reported(db: Path) -> None:
+    checks = by_name(run_checks(db, "default", free_port(), env={"DIFFKITSUNE_DISABLED": "1"}))
+    assert checks["recording"]["message"].startswith("off (DIFFKITSUNE_DISABLED is set)")
 
 
 def test_doctor_never_changes_the_database(db: Path) -> None:
@@ -119,8 +125,7 @@ def test_cli_doctor_output_and_exit_codes(db: Path, tmp_path: Path) -> None:
     assert code == 0
     assert lines[0].startswith("diffkitsune ") and "Python" in lines[0]
     assert any(line.startswith("ok    database") for line in lines)
-    assert any(line.startswith("warn  server") for line in lines)
-    assert any(line.strip().startswith("→ start it with: diffkitsune up") for line in lines)
+    assert any(line.startswith("info  server") for line in lines)
 
     bad = tmp_path / "bad.db"
     bad.write_bytes(b"not a database " * 50)

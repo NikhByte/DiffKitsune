@@ -10,7 +10,6 @@ import pytest
 
 # The SDK is imported only when a test asks for the fixture: pytest loads this
 # plugin in every run, and most runs never use it.
-DEFAULT_URL = "http://127.0.0.1:8420"  # the SDK's default; a test checks they agree
 _TRACE_KEY = pytest.StashKey[Any]()
 MAX_NAME_LENGTH = 100  # the contract limit for session_name
 
@@ -27,9 +26,9 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption(
         "--diffkitsune-url",
         default=None,
-        help=f"DiffKitsune server for the diffkitsune_trace fixture (default {DEFAULT_URL})",
+        help="DiffKitsune server for the diffkitsune_trace fixture (default: save without a server)",
     )
-    parser.addini("diffkitsune_url", f"DiffKitsune server URL (default {DEFAULT_URL})", default=DEFAULT_URL)
+    parser.addini("diffkitsune_url", "DiffKitsune server URL (default: save without a server)", default="")
 
 
 @pytest.fixture
@@ -39,7 +38,7 @@ def diffkitsune_trace(request: pytest.FixtureRequest) -> Any:
     from diffkitsune.sdk import Trace
 
     url = request.config.getoption("diffkitsune_url") or request.config.getini("diffkitsune_url")
-    trace = Trace(_session_name(request.node.nodeid), url=url)
+    trace = Trace(_session_name(request.node.nodeid), url=url or None)
     request.node.stash[_TRACE_KEY] = trace
     return trace
 

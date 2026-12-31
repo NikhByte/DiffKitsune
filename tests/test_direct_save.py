@@ -322,6 +322,20 @@ def test_quiet_turns_the_warning_off(tmp_path: Path, monkeypatch, capsys) -> Non
     assert capsys.readouterr().err == ""
 
 
+def test_the_off_switch_writes_nothing(db: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("DIFFKITSUNE_DISABLED", "1")
+    trace = Trace("off")
+    result = trace.capture("s", {"a": 1})
+    assert (result["status"], result["seq"], result["error"]) == ("unavailable", None, "disabled")
+    assert trace.step("n")(lambda: 5)() == 5
+    assert Trace("off", url="http://127.0.0.1:9").capture("s", {})["error"] == "disabled"
+    assert capsys.readouterr().err == "" and not db.parent.exists()
+
+    monkeypatch.setenv("DIFFKITSUNE_DISABLED", "0")
+    trace.timeout = 5
+    assert trace.capture("s", {})["seq"] == 0
+
+
 # Threads, processes, async code and exit
 
 
