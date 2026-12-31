@@ -44,20 +44,21 @@ def test_diff_compact_layout(db: Path) -> None:
     code, output = run("--db", str(db), "diff", "sess_acceptance_001")
 
     assert code == 0
-    lines = output.splitlines()
-    assert lines[0] == "checkout  sess_acceptance_001"
-    assert lines[1] == "3 events \u00b7 1 step changed \u00b7 3 changes \u00b7 no gaps"
+    assert "DIFFKITSUNE REPORT" in output
+    assert "checkout  sess_acceptance_001" in output
+    assert "3 events \u00b7 1 step changed \u00b7 3 changes \u00b7 no gaps" in output
+    assert "Run health:" in output
     first = output.index("First mutation")
     assert "seq 1 \u2192 2  billing_failed  file_c.py" in output[first:]
-    assert lines[4] == '    ~ /user/role      "admin" \u2192 null  (type changed)'
-    step = lines.index("1 \u2192 2  billing_failed  file_c.py")
-    assert lines[step + 1:step + 4] == [
-        '    ~ /user/role      "admin" \u2192 null  (type changed)',
-        '    \u2212 /user/plan      "pro"',
-        "    + /user/discount  0",
-    ]
+    assert '~ /user/role  "admin" \u2192 null (type changed)' in output[first:]
+    assert "THINGS TO WORRY ABOUT" in output
+    assert "SHARE WITH CODING AGENT" in output
+    assert "1 \u2192 2  billing_failed  file_c.py" in output
+    assert '~ /user/role      "admin" \u2192 null (type)' in output
+    assert '\u2212 /user/plan      "pro"' in output
+    assert "+ /user/discount  0" in output
     assert "\033[" not in output
-    assert output.rstrip().endswith("diffkitsune diff sess_acceptance_001 --verbose")
+    assert "diffkitsune diff sess_acceptance_001 --verbose" in output
 
 
 def test_diff_shows_only_changed_array_items(db: Path) -> None:
