@@ -4,11 +4,14 @@ Every operation opens its own connection and closes it before returning,
 so no connection is ever shared between threads.
 """
 
+import atexit
 import hashlib
 import json
 import os
 import sqlite3
 import stat
+import threading
+import time
 from collections.abc import Mapping
 from contextlib import closing
 from importlib import resources
@@ -88,26 +91,47 @@ def _make_private(path: str | Path) -> None:
             pass  # not there, or another user's file
 
 
-def connect(path: str | Path, read_only: bool = False) -> sqlite3.Connection:
+def _relax(connection: sqlite3.Connection) -> None:
+    """Stop waiting for the disk on every commit, for saves made inside a host program.
+
+    With the defaults each save waits for the disk five times, because closing
+    the last connection also empties the WAL into the database. Here a commit
+    is safe once the operating system has it: it survives the program being
+    killed, but a power cut can lose the latest ones. It never corrupts the file.
+    """
+    connection.execute("PRAGMA synchronous = NORMAL")
+    connection.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+
+
+def connect(
+    path: str | Path, read_only: bool = False, busy_ms: int | None = None, relaxed: bool = False,
+    check_same_thread: bool = True,
+) -> sqlite3.Connection:
     """Open a new connection with the contract busy timeout.
 
     A writable connection switches the database to WAL mode; a read-only one
     uses SQLite's mode=ro and fails if the file does not exist. A database
     that does not exist yet is created readable by its owner only. Connections
     are in autocommit mode; callers that write start their own transaction.
+    busy_ms replaces the busy timeout, and relaxed applies _relax().
     """
+    if busy_ms is None:
+        busy_ms = BUSY_TIMEOUT_MS
     if read_only:
         uri = Path(path).resolve().as_uri() + "?mode=ro"
         connection = sqlite3.connect(
-            uri, uri=True, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None
+            uri, uri=True, timeout=busy_ms / 1000, isolation_level=None
         )
     else:
         _create_private(path)
         connection = sqlite3.connect(
-            path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None
+            path, timeout=busy_ms / 1000, isolation_level=None,
+            check_same_thread=check_same_thread,
         )
     try:
-        connection.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+        connection.execute(f"PRAGMA busy_timeout = {busy_ms}")
+        if relaxed:
+            _relax(connection)
         if not read_only:
             connection.execute("PRAGMA journal_mode = WAL")
     except BaseException:
@@ -148,11 +172,12 @@ def _upgrade(connection: sqlite3.Connection) -> None:
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         connection.execute("COMMIT")
     except BaseException:
-        connection.execute("ROLLBACK")
+        if connection.in_transaction:  # SQLite ends it itself when the disk is full
+            connection.execute("ROLLBACK")
         raise
 
 
-def init_db(path: str | Path) -> None:
+def init_db(path: str | Path, busy_ms: int | None = None, relaxed: bool = False) -> None:
     """Create or upgrade the schema and record its version. Safe to run more than once.
 
     A database that other users can read is made private to its owner.
@@ -160,12 +185,14 @@ def init_db(path: str | Path) -> None:
     Raises SchemaTooNew, before changing anything, when a newer DiffKitsune
     wrote the database.
     """
-    with closing(connect(path)) as connection:
+    with closing(connect(path, busy_ms=busy_ms, relaxed=relaxed)) as connection:
         found = schema_version(connection)
         if found > SCHEMA_VERSION:
             raise SchemaTooNew(found)
         _make_private(path)
         connection.executescript(migration_sql())
+        if busy_ms is not None:  # the script sets the default again
+            connection.execute(f"PRAGMA busy_timeout = {busy_ms}")
         if found < SCHEMA_VERSION:
             _upgrade(connection)
 
@@ -214,6 +241,117 @@ def insert_event(
     return insert_events(path, [event], extra_keys)[0]
 
 
+def is_busy(error: BaseException) -> bool:
+    """True when another program holds the database, so trying again can work."""
+    code = getattr(error, "sqlite_errorcode", None)
+    return code is not None and code & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+
+
+# One idle connection per database this program saves to directly. While it is
+# open, SQLite keeps its index of the WAL. Without it every save would be the
+# first connection, read the whole WAL again, and never let it start over.
+_held: dict[str, tuple[tuple[int, int], sqlite3.Connection]] = {}
+_held_lock = threading.Lock()
+_exiting = False
+WAL_LIMIT_BYTES = 4_194_304  # about where SQLite empties the WAL by itself
+
+
+def _hold_open(path: str | Path) -> None:
+    """Keep one unused connection to the database open until the program ends.
+
+    Only saves after this one get faster from it, so failing is no problem.
+    """
+    key = str(path)
+    info = os.stat(path)
+    identity = (info.st_dev, info.st_ino)
+    with _held_lock:
+        if _exiting or (key in _held and _held[key][0] == identity):
+            return
+        if key in _held:  # the file was deleted or replaced
+            _held.pop(key)[1].close()
+        try:
+            connection = connect(path, busy_ms=1, relaxed=True, check_same_thread=False)
+        except sqlite3.OperationalError:
+            return  # busy this moment; the next save tries again
+        try:
+            if os.path.exists(f"{path}-wal") and os.path.getsize(f"{path}-wal") > WAL_LIMIT_BYTES:
+                # Left by programs that ended before SQLite could empty it.
+                connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+        except sqlite3.OperationalError:
+            pass  # in use by another program, which will empty it
+        _held[key] = (identity, connection)
+
+
+def _let_go() -> None:
+    """Close the idle connections, unless a stalled save is holding the lock."""
+    if _held_lock.acquire(blocking=False):
+        try:
+            while _held:
+                _held.popitem()[1][1].close()
+        finally:
+            _held_lock.release()
+
+
+def _let_go_at_exit() -> None:
+    global _exiting
+    _exiting = True
+    _let_go()
+
+
+def _reset_after_fork() -> None:
+    global _held, _held_lock
+    _held, _held_lock = {}, threading.Lock()
+
+
+# SQLite connections must not be carried into a forked process.
+os.register_at_fork(before=_let_go, after_in_child=_reset_after_fork)
+atexit.register(_let_go_at_exit)
+
+
+def insert_event_direct(
+    path: str | Path, event: Mapping[str, Any], extra_keys: frozenset[str], wait: float
+) -> dict[str, Any]:
+    """insert_event for a program that saves without a server.
+
+    Nothing has prepared the database, so it is created or upgraded here when
+    needed. SQLite does not wait its busy timeout while several programs
+    switch a new database to WAL mode; those attempts are repeated until
+    `wait` seconds have passed.
+    """
+    deadline = time.monotonic() + wait
+    row = _row(event, extra_keys)
+    while True:
+        busy_ms = max(1, int((deadline - time.monotonic()) * 1000))
+        try:
+            with closing(connect(path, busy_ms=busy_ms, relaxed=True)) as connection:
+                ready = schema_version(connection) == SCHEMA_VERSION
+                if ready:
+                    _hold_open(path)
+                    return _write_rows(connection, [row])[0]
+            init_db(path, busy_ms, relaxed=True)
+        except sqlite3.OperationalError as error:
+            if not is_busy(error) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.005)
+
+
+def _row(event: Mapping[str, Any], extra_keys: frozenset[str], keep_created_at: bool = False) -> tuple:
+    """Scrub and hash one event into the values _write_rows stores."""
+    payload = scrub(event["payload"], extra_keys)
+    source_file = event.get("source_file")
+    return (
+        event["session_id"],
+        event["session_name"],
+        event["seq"],
+        event["step"],
+        source_file,
+        canonical_json(payload),
+        content_hash(event["session_name"], event["step"], source_file, payload),
+        event["created_at_utc"] if keep_created_at else None,
+        event.get("source_line"),
+    )
+
+
 def insert_events(
     path: str | Path,
     events: list[Mapping[str, Any]],
@@ -227,56 +365,48 @@ def insert_events(
     of the current time. With stop_on_conflict, the first conflict rolls the
     whole transaction back and is the last result returned (used by import).
     """
-    rows = []
-    for event in events:
-        payload = scrub(event["payload"], extra_keys)
-        source_file = event.get("source_file")
-        rows.append((
-            event["session_id"],
-            event["session_name"],
-            event["seq"],
-            event["step"],
-            source_file,
-            canonical_json(payload),
-            content_hash(event["session_name"], event["step"], source_file, payload),
-            event["created_at_utc"] if keep_created_at else None,
-            event.get("source_line"),
-        ))
-
-    results = []
+    rows = [_row(event, extra_keys, keep_created_at) for event in events]
     with closing(connect(path)) as connection:
-        connection.execute("BEGIN IMMEDIATE")
-        try:
-            for row in rows:
-                cursor = connection.execute(
-                    """
-                    INSERT INTO events (
-                        session_id, session_name, seq, step, source_file,
-                        payload_json, content_hash, created_at_utc, source_line
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, ?,
-                            COALESCE(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), ?)
-                    ON CONFLICT (session_id, seq) DO NOTHING
-                    """,
-                    row,
-                )
-                if cursor.rowcount == 1:
-                    status = STORED
-                else:
-                    (stored_digest,) = connection.execute(
-                        "SELECT content_hash FROM events WHERE session_id = ? AND seq = ?",
-                        (row[0], row[2]),
-                    ).fetchone()
-                    status = DUPLICATE if stored_digest == row[6] else CONFLICT
-                results.append({"status": status, "session_id": row[0], "seq": row[2]})
-                if status == CONFLICT and stop_on_conflict:
-                    connection.execute("ROLLBACK")
-                    return results
-            connection.execute("COMMIT")
-        except BaseException:
-            connection.execute("ROLLBACK")
-            raise
+        return _write_rows(connection, rows, stop_on_conflict)
 
+
+def _write_rows(
+    connection: sqlite3.Connection, rows: list[tuple], stop_on_conflict: bool = False
+) -> list[dict[str, Any]]:
+    """Insert prepared rows in one transaction; one result per row."""
+    results = []
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        for row in rows:
+            cursor = connection.execute(
+                """
+                INSERT INTO events (
+                    session_id, session_name, seq, step, source_file,
+                    payload_json, content_hash, created_at_utc, source_line
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?,
+                        COALESCE(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), ?)
+                ON CONFLICT (session_id, seq) DO NOTHING
+                """,
+                row,
+            )
+            if cursor.rowcount == 1:
+                status = STORED
+            else:
+                (stored_digest,) = connection.execute(
+                    "SELECT content_hash FROM events WHERE session_id = ? AND seq = ?",
+                    (row[0], row[2]),
+                ).fetchone()
+                status = DUPLICATE if stored_digest == row[6] else CONFLICT
+            results.append({"status": status, "session_id": row[0], "seq": row[2]})
+            if status == CONFLICT and stop_on_conflict:
+                connection.execute("ROLLBACK")
+                return results
+        connection.execute("COMMIT")
+    except BaseException:
+        if connection.in_transaction:  # SQLite ends it itself when the disk is full
+            connection.execute("ROLLBACK")
+        raise
     return results
 
 

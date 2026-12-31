@@ -1,4 +1,4 @@
-"""Synchronous capture client for a local DiffKitsune server.
+"""Synchronous capture client: saves to the local database, or through a server.
 
 Only the standard library is used, so instrumented programs gain no
 dependencies. capture() never raises into the caller: every failure comes
@@ -9,6 +9,7 @@ import dataclasses
 import datetime
 import decimal
 import enum
+import errno
 import functools
 import inspect
 import json
@@ -138,32 +139,97 @@ def _to_json(value: Any, path_ids: frozenset = frozenset()) -> Any:
     raise _Unsupported(f"unsupported type {type(value).__name__}")
 
 
+def _direct_settings() -> tuple[pathlib.Path, frozenset[str]]:
+    """The database a Trace saves to, and the extra key names to redact.
+
+    Imported here, so a program that only talks to a server never loads SQLite.
+    """
+    from diffkitsune.scrub import parse_extra_keys
+    from diffkitsune.storage import DEFAULT_DB_PATH, resolve_db_path
+
+    try:
+        # Made absolute now, because the program may change its working directory.
+        path = pathlib.Path(os.path.abspath(resolve_db_path(create_parent=False)))
+    except (RuntimeError, OSError):  # no home or working directory; the first save says so
+        path = pathlib.Path(DEFAULT_DB_PATH)
+    return path, parse_extra_keys(os.environ.get("DIFFKITSUNE_REDACT_KEYS"))
+
+
+def _save_body(body: bytes, db_path: pathlib.Path, extra_keys: frozenset[str], wait: float) -> dict[str, Any]:
+    from diffkitsune.ingest import ingest
+
+    if not db_path.is_absolute():
+        raise OSError(errno.ENOENT, "there is no home folder; set DIFFKITSUNE_DB to a file path")
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    return ingest(body, db_path, extra_keys, wait)
+
+
+def _describe(error: BaseException, wait: float) -> tuple[str, str]:
+    """The stable error name and a one-line reason for a failed direct save.
+
+    SQLite and the operating system name files, tables and rules in their
+    messages, never stored values.
+    """
+    import sqlite3
+
+    from diffkitsune.storage import SchemaTooNew, is_busy
+
+    if isinstance(error, SchemaTooNew):
+        return "schema_too_new", str(error)
+    if is_busy(error):
+        return "storage_timeout", f"another program kept the database locked for {wait:g} s"
+    if isinstance(error, OSError):
+        return "storage_unavailable", error.strerror or type(error).__name__
+    if isinstance(error, (sqlite3.Error, RuntimeError)):
+        return "storage_unavailable", str(error)
+    return "client_error", type(error).__name__
+
+
 class Trace:
     """One debugging session: a random session ID and its own seq counter.
 
     trace = Trace("checkout")
     trace.capture("gateway_received", payload)
+
+    Snapshots are saved straight to the local database: DIFFKITSUNE_DB, or
+    ~/.diffkitsune/diffkitsune.db. With url, they are sent to the
+    `diffkitsune up` server at that address instead. A capture waits at most
+    `timeout` seconds either way.
     """
 
-    def __init__(self, name: str, url: str = DEFAULT_URL, timeout: float = DEFAULT_TIMEOUT) -> None:
+    def __init__(self, name: str, url: str | None = None, timeout: float = DEFAULT_TIMEOUT) -> None:
         if not (isinstance(timeout, (int, float)) and not isinstance(timeout, bool) and timeout > 0):
             raise ValueError("timeout must be a positive number of seconds")
-        parts = urlsplit(url)
-        if parts.scheme != "http" or parts.hostname not in LOCAL_HOSTS:
-            raise ValueError("url must be an http:// address on this machine")
+        if url is not None:
+            parts = urlsplit(url)
+            if parts.scheme != "http" or parts.hostname not in LOCAL_HOSTS:
+                raise ValueError("url must be an http:// address on this machine")
 
         self.name = name
         self.session_id = "sess_" + uuid.uuid4().hex
         self.timeout = timeout
-        self._endpoint = url.rstrip("/") + "/api/telemetry"
-        self._url = url.rstrip("/")
         self._next_seq = 0
         self._lock = threading.Lock()
         self._warned: set[str] = set()  # the kinds of problem already reported
         self._send_line = True  # False once the server turns out to predate source_line
         self._recorded = 0  # captures the server stored or already had
-        # An empty ProxyHandler makes sure local captures never go through a proxy.
-        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        self._pid = os.getpid()
+        self._stuck = 0  # direct saves still running after their capture gave up
+        if url is None:
+            self._db_path, self._extra_keys = _direct_settings()
+        else:
+            self._db_path = None
+            self._url = url.rstrip("/")
+            self._endpoint = self._url + "/api/telemetry"
+            # An empty ProxyHandler makes sure local captures never go through a proxy.
+            self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def _after_fork(self) -> None:
+        """Start afresh in a forked child, where no other thread of this Trace exists."""
+        if self._pid != os.getpid():
+            self._lock = threading.Lock()
+            self._stuck = 0
+            self._pid = os.getpid()
 
     def _allocate_seq(self) -> int:
         with self._lock:
@@ -172,7 +238,7 @@ class Trace:
             return seq
 
     def capture(self, step: str, payload: Any, source_file: Any = None) -> dict[str, Any]:
-        """Send one snapshot and return {"status", "session_id", "seq", ...}.
+        """Record one snapshot and return {"status", "session_id", "seq", ...}.
 
         The payload is converted to a new JSON value and never modified.
         Dataclasses, named tuples, objects with model_dump(), dates, UUIDs,
@@ -211,8 +277,9 @@ class Trace:
     def _capture_json(
         self, step: str, converted: dict, source_file: str, source_line: int | None
     ) -> dict[str, Any]:
-        """Send a payload that is already a converted JSON object."""
+        """Record a payload that is already a converted JSON object."""
         try:
+            self._after_fork()
             try:
                 payload_json = json.dumps(converted, allow_nan=False)
             except (TypeError, ValueError, RecursionError):
@@ -232,12 +299,12 @@ class Trace:
                 return (json.dumps(fields)[:-1] + ',"payload":' + payload_json + "}").encode("utf-8")
 
             if source_line is None or not self._send_line:
-                return self._send(body(envelope), seq)
-            result = self._send(body({**envelope, "source_line": source_line}), seq)
+                return self._deliver(body(envelope), seq)
+            result = self._deliver(body({**envelope, "source_line": source_line}), seq)
             if result["status"] == REJECTED and result["error"] == "unknown_field":
                 # A 1.0 server stored nothing because it does not know source_line.
                 self._send_line = False
-                result = self._send(body(envelope), seq)
+                result = self._deliver(body(envelope), seq)
             return result
         except Exception:
             # Last line of defence: DiffKitsune must never break the host program.
@@ -321,6 +388,71 @@ class Trace:
     def _local_rejection(self, code: str, message: str) -> dict[str, Any]:
         return {"status": REJECTED, "session_id": self.session_id, "seq": None,
                 "error": code, "message": message}
+
+    def _deliver(self, body: bytes, seq: int) -> dict[str, Any]:
+        return self._send(body, seq) if self._db_path is None else self._save(body, seq)
+
+    def _save(self, body: bytes, seq: int) -> dict[str, Any]:
+        """Save to the database in a thread of its own, and wait at most `timeout` for it.
+
+        SQLite can limit how long it waits for another program, but not how
+        long the disk takes, so only a thread keeps the host from waiting.
+        """
+        from diffkitsune.validation import ValidationError
+
+        failed = {"status": UNAVAILABLE, "session_id": self.session_id, "seq": seq}
+        if self._stuck:
+            # Never let threads pile up behind a disk that does not answer.
+            return {**failed, "error": "storage_timeout",
+                    "message": "an earlier snapshot is still being saved; this one was not recorded"}
+
+        done: list[Any] = []
+        gave_up = False
+
+        def work() -> None:
+            try:
+                outcome = _save_body(body, self._db_path, self._extra_keys, self.timeout)
+            except BaseException as error:
+                outcome = error
+            with self._lock:
+                done.append(outcome)
+                if gave_up:
+                    self._stuck -= 1
+
+        thread = threading.Thread(target=work, name="diffkitsune-save", daemon=True)
+        try:
+            thread.start()
+        except RuntimeError as error:  # no more threads, or the interpreter is shutting down
+            done.append(error)
+        else:
+            thread.join(self.timeout)
+        with self._lock:
+            if not done:
+                gave_up = True
+                self._stuck += 1
+        if gave_up:
+            self._warn_not_saved(f"no answer within {self.timeout:g} s, so it may or may not be recorded")
+            return {**failed, "error": "storage_timeout",
+                    "message": "the database did not answer in time; the snapshot may still have been stored"}
+
+        [outcome] = done
+        if isinstance(outcome, ValidationError):
+            return {**failed, "status": REJECTED, "error": outcome.code, "message": outcome.message}
+        if isinstance(outcome, BaseException):
+            code, reason = _describe(outcome, self.timeout)
+            self._warn_not_saved(reason)
+            return {**failed, "error": code, "message": f"the snapshot was not recorded: {reason}"}
+        if outcome["status"] in (STORED, DUPLICATE):
+            with self._lock:
+                self._recorded += 1
+        return outcome
+
+    def _warn_not_saved(self, reason: str) -> None:
+        self._warn_once(
+            "not_saved",
+            f"could not save a snapshot of session {self.session_id} to {self._db_path}: {reason}. "
+            f"If this repeats, run: diffkitsune doctor",
+        )
 
     def _send(self, body: bytes, seq: int) -> dict[str, Any]:
         request = urllib.request.Request(

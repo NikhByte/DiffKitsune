@@ -148,6 +148,13 @@ def test_performance_budgets(db: Path, tmp_path: Path) -> None:
             assert trace.capture("step", payload)["status"] == "stored"
         per_event = (time.monotonic() - started) / 1000
 
+    direct = Trace("perf", timeout=5)
+    started = time.monotonic()
+    for n in range(1000):
+        payload["user"]["n"] = n
+        assert direct.capture("step", payload)["status"] == "stored"
+    per_event = max(per_event, (time.monotonic() - started) / 1000)
+
     started = time.monotonic()
     code, _ = run("--db", str(db), "diff", trace.session_id)
     diff_seconds = time.monotonic() - started

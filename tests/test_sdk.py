@@ -585,7 +585,7 @@ def test_only_local_http_servers_are_allowed(url: str) -> None:
 
 
 def test_defaults_match_the_contract() -> None:
-    trace = Trace("checkout")
+    trace = Trace("checkout", url="http://127.0.0.1:8420/")
 
-    assert trace.timeout == 0.25
+    assert trace.timeout == Trace("checkout").timeout == 0.25
     assert trace._endpoint == "http://127.0.0.1:8420/api/telemetry"

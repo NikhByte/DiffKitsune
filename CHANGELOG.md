@@ -7,14 +7,21 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 ### Added
 
+- `Trace(name)` saves straight to the database, so `diffkitsune up` is no
+  longer needed. It hides secrets with the same code as the server and never
+  waits longer than its timeout. Pass `url=` to keep using a server.
 - Every snapshot records the line it was taken at, and `diff`, `compare`,
   `show` and the HTML pages print it as `billing.py:42`. JSON and MCP results
   gain `source_line` next to `source_file`. A moved line is never a change.
 
 ### Changed
 
+- `Trace(name)` no longer looks for a server at `http://127.0.0.1:8420`. If
+  you run `diffkitsune up` with `--db` or `DIFFKITSUNE_REDACT_KEYS`, set
+  `DIFFKITSUNE_DB` and `DIFFKITSUNE_REDACT_KEYS` for your program too, or pass
+  `url="http://127.0.0.1:8420"`.
 - The database has a new schema version, 2, with a `source_line` column.
-  `diffkitsune up` and `import` upgrade an older database once and keep its
+  The first save, `up` or `import` upgrades an older database once and keep its
   events. The upgrade is one way: 1.0 can still read the database, but its
   `up` and `import` refuse it.
 - `diffkitsune export` writes format version 2, which carries `source_line`.

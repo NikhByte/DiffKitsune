@@ -56,12 +56,12 @@ These contracts define DiffKitsune 1.1. Every rule here is covered by the test s
 | `duplicate` | The same `session_id` and `seq` already exist with identical content; no new row is created | `200` |
 | `conflict` | The same `session_id` and `seq` exist with different content; the original event remains unchanged | `409` |
 | `rejected` | The request is invalid or too large; nothing is stored | `400` or `413` |
-| `unavailable` | The server, network, or database cannot accept the event, or did not confirm it in time | `503` when returned by the server |
+| `unavailable` | The database, or the server or network when `url` is given, cannot accept the event, or did not confirm it in time | `503` when returned by the server |
 
 - Every capture result includes `status`, `session_id`, and `seq`.
 - A duplicate and a conflict are different outcomes and must never be treated as the same.
 - The SDK must never crash the developer's application because DiffKitsune is unavailable.
-- The SDK returns an `unavailable` result for connection failures instead of raising an exception.
+- The SDK returns an `unavailable` result for connection and storage failures instead of raising an exception.
 - Failed, conflicting, and rejected events are not automatically retried, except that a snapshot an older server rejects only for its `source_line` is sent once more without it.
 
 ## Diff Contract
@@ -137,11 +137,25 @@ These contracts define DiffKitsune 1.1. Every rule here is covered by the test s
 - With `source_file` the SDK records `source_line`: the line of the `capture` call (its first line when it spans several), or, for a function or method given as `source_file` or decorated with `Trace.step`, the line its definition starts at, which is that of its first decorator. A path string, class, module or callable object has no line. When the caller's filename is recorded instead, so is the caller's line.
 - A server from 1.0 rejects `source_line` as an unknown field. The SDK then sends that one snapshot again without it, and leaves it out for the rest of that `Trace`. No other rejected snapshot is sent again.
 - `Trace.step(name=None)` is a decorator. After each call of the decorated function it captures the return value as one snapshot, with `name` as the step (the function's `__name__` when omitted; `@trace.step` without parentheses is the same) and the file that defines the function as `source_file`. A return value that converts to a JSON object is the payload; any other convertible value is captured as `{"return": value}`; a value that cannot be converted is not captured and uses no sequence number. The return value and any exception pass through unchanged, and nothing is captured when the function raises. Coroutine functions are awaited before the capture.
-- The SDK communicates only with the configured local DiffKitsune server.
-- Capture uses a short configurable timeout.
+- `Trace(name)` saves straight to the local database (see Direct Saving). `Trace(name, url=...)` sends to the DiffKitsune server at that local address instead, and to nothing else. Which one is used depends only on `url`, never on whether a server is running.
+- Capture uses a short configurable timeout, on both paths.
 - A DiffKitsune failure must never crash or freeze the developer's application.
 - Network errors and timeouts return an `unavailable` capture outcome instead of raising into the host application.
 - The SDK never modifies the caller's payload object. It builds a separate JSON value from it, using only the conversions below, and does not summarize the payload or ask an LLM to interpret it.
+
+### Direct Saving
+
+- The database is `DIFFKITSUNE_DB`, or `~/.diffkitsune/diffkitsune.db`. The path and `DIFFKITSUNE_REDACT_KEYS` are read when the `Trace` is created. Importing DiffKitsune or creating a `Trace` writes nothing; the first capture creates the folder and the database, or upgrades an older one.
+- Limits, validation and redaction are the server's own: both paths run the same function on the same bytes. Redaction happens before anything is written.
+- Each save runs in a short-lived thread and `capture` waits for it at most `timeout` seconds, also when another program holds the database or the disk does not answer. While a save that ran out of time is still going, later captures of that `Trace` return at once and are not recorded, so threads never pile up. There is no queue.
+- Several programs may save to one database at the same time. Creating or upgrading it together is safe, and is tried again within the timeout.
+- A failed save returns `unavailable` with error `storage_timeout` (out of time; unless the result says it was not recorded, the snapshot may still be stored), `schema_too_new` (a newer DiffKitsune wrote the database) or `storage_unavailable` (anything else).
+- The first failed save of a `Trace` writes exactly one line to standard error, with the database path and the reason but never payload content:
+
+  `diffkitsune: could not save a snapshot of session sess_<id> to /home/me/.diffkitsune/diffkitsune.db: file is not a database. If this repeats, run: diffkitsune doctor`
+
+- `DIFFKITSUNE_QUIET` turns this line off too. No line is written for `stored`, `duplicate`, `conflict` or `rejected` outcomes.
+- A snapshot reported as `stored` survives the program crashing or being killed. A power cut or operating system crash can lose the most recent ones, but does not damage the database.
 
 ### pytest Plugin
 
@@ -171,9 +185,11 @@ The SDK accepts common Python values as payloads and converts them to JSON befor
 - A set whose items cannot be sorted, a reference cycle, a non-finite float, or an exception raised by `model_dump()` is rejected with `invalid_payload`.
 - A payload whose converted root is not a JSON object is rejected with `invalid_payload`.
 - A rejected payload is rejected locally and uses no sequence number.
-- Conversion happens before scrubbing on the server, so converted values are scrubbed by the same rules as plain dictionaries.
+- Conversion happens before scrubbing, so converted values are scrubbed by the same rules as plain dictionaries.
 
 ### Unreachable-Server Warning
+
+These lines apply to a `Trace` with a `url`. A direct save has its own (see Direct Saving).
 
 - The first capture of a `Trace` that finds no server (connection refused or no connection possible) writes exactly one line to standard error:
 
@@ -210,7 +226,7 @@ The SDK accepts common Python values as payloads and converts them to JSON befor
 - Matching values are replaced with the exact string `[REDACTED]`.
 - Objects and arrays are searched recursively.
 - Strings beginning with common authorization patterns such as `Bearer ` are scrubbed even when their key is not on the list.
-- Extra key names can be added with `DIFFKITSUNE_REDACT_KEYS`, a comma-separated list read once when the server starts. Names are trimmed, matched case-insensitively like the built-in keys, and empty names are ignored. They add to the built-in list and never replace it.
+- Extra key names can be added with `DIFFKITSUNE_REDACT_KEYS`, a comma-separated list read once when the server starts, or when a `Trace` that saves directly is created. Names are trimmed, matched case-insensitively like the built-in keys, and empty names are ignored. They add to the built-in list and never replace it.
 
 ### Value Patterns
 
@@ -267,8 +283,8 @@ Stored value:
 
 - SQLite is the only database.
 - The database runs in WAL mode.
-- A new database file, and its `-wal` and `-shm` files, can be read and written only by the user who created them (mode `0600`). Starting the server or importing removes other users' access from a database that has it.
-- Each stored event contains `session_id`, `session_name`, `seq`, `step`, `source_file`, `source_line`, scrubbed `payload`, and a server-generated UTC creation time.
+- A new database file, and its `-wal` and `-shm` files, can be read and written only by the user who created them (mode `0600`). Starting the server, importing, or upgrading the database with a direct save removes other users' access from a database that has it.
+- Each stored event contains `session_id`, `session_name`, `seq`, `step`, `source_file`, `source_line`, scrubbed `payload`, and a UTC creation time set when it is stored.
 - `(session_id, seq)` is a unique database constraint.
 - Duplicate comparison covers `session_name`, `step`, `source_file`, and the canonical scrubbed payload. The SHA-256 `content_hash` stores that comparison value; it is not a security signature. `source_line` is left out, because lines move with every edit: the same event with another line is a `duplicate`, and the stored line is kept.
 - `payload_json` contains canonical scrubbed JSON. The original request body is never stored.
@@ -277,13 +293,14 @@ Stored value:
 - Repeating identical event content produces `duplicate` and creates no additional row.
 - Reusing `(session_id, seq)` with different content produces `conflict`.
 - A conflict never overwrites the original event.
+- Recent events can be in the database's `-wal` file until SQLite moves them into the main file, so copying the main file alone can miss them; `diffkitsune export` never does.
 - Events remain available after DiffKitsune stops and restarts.
 - Events are read in ascending `seq` order.
 - DiffKitsune does not silently repair, reorder, or invent missing events.
 - Database migrations must be explicit and testable.
-- The schema version is stored in SQLite's `user_version`; this release writes version 2, which added `source_line`. Starting the server or importing upgrades a version 1 database, or one with no recorded version (made before 1.0, with the same schema as version 1), in one transaction: it is either upgraded completely or left as it was, and its events are kept with no line. The upgrade is one way; DiffKitsune 1.0 refuses to write to an upgraded database. Commands that only read never upgrade, and read a version 1 database as it is. A database with a higher version than DiffKitsune understands is refused with a one-line error and exit code 1, and is not changed.
+- The schema version is stored in SQLite's `user_version`; this release writes version 2, which added `source_line`. Starting the server, importing, or the first direct save upgrades a version 1 database, or one with no recorded version (made before 1.0, with the same schema as version 1), in one transaction: it is either upgraded completely or left as it was, and its events are kept with no line. The upgrade is one way; DiffKitsune 1.0 refuses to write to an upgraded database. Commands that only read never upgrade, and read a version 1 database as it is. A database with a higher version than DiffKitsune understands is refused with a one-line error and exit code 1, and is not changed.
 - The schema is defined by the numbered files in `src/diffkitsune/migrations`, applied in order, shipped inside the package, and contains only the `events` table.
-- Each storage operation owns its SQLite connection; request threads never share one unsafe default connection.
+- Each storage operation owns its SQLite connection; request threads never share one unsafe default connection. A program that saves directly also keeps one unused connection open, so SQLite does not read the whole WAL again for every save; it is closed when the program forks or ends.
 - Automatic retention is unsupported; data is deleted only by `diffkitsune prune` (see Prune Contract).
 
 ## HTTP Ingestion Contract
@@ -525,7 +542,7 @@ The MCP server exposes exactly four read-only tools:
 
 - The server does not listen on public network interfaces by default.
 - Database resolution order is `--db` first, then `DIFFKITSUNE_DB`, then `~/.diffkitsune/diffkitsune.db`.
-- Only `up`, `import` and `prune` may create the database's folder; every other command only reads and opens the database read-only.
+- Only `up`, `import`, `prune` and a direct save may create the database's folder; every other command only reads and opens the database read-only.
 - CLI arguments override environment variables, which override defaults.
 - Invalid configuration stops startup with a clear error.
 - There is no configuration file; settings come from arguments and environment variables.
@@ -533,7 +550,7 @@ The MCP server exposes exactly four read-only tools:
 
 ## Failure Behaviour Contract
 
-- If the server is stopped, SDK capture returns `unavailable` within its configured timeout.
+- If the server is stopped, or the database is locked, slow, damaged or cannot be written, SDK capture returns `unavailable` within its configured timeout.
 - If SQLite is busy beyond its configured wait, the server returns `503`.
 - If validation fails, no partial event is stored.
 - If secret scrubbing fails unexpectedly, the event is rejected instead of being stored unsafely.
@@ -549,7 +566,7 @@ Measured on localhost with 1,000 events of about 10 KB each in one session:
 
 | Operation | Budget |
 |---|---|
-| `Trace.capture` round trip, mean per event | Under 10 ms |
+| `Trace.capture`, mean per event, direct and through the server | Under 10 ms |
 | `diffkitsune diff SESSION_ID` | Under 2 seconds |
 | `diffkitsune view SESSION_ID` | Under 2 seconds |
 | `diffkitsune compare` and `view --against` on two such sessions | Under 2 seconds each |
@@ -577,6 +594,7 @@ The test passes only when:
 - [ ] Sending an identical event again creates no additional row.
 - [ ] Sending different content with an existing sequence returns `409`.
 - [ ] Data remains available after restarting DiffKitsune.
+- [ ] With no server, a program's snapshots are saved and `diffkitsune diff` finds the mutation.
 - [ ] Capturing while DiffKitsune is stopped does not crash or noticeably freeze the example application.
 - [ ] An oversized request is rejected and not stored.
 - [ ] MCP tools cannot modify the database.

@@ -22,13 +22,9 @@ from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from diffkitsune import storage
+from diffkitsune.ingest import ingest
 from diffkitsune.scrub import parse_extra_keys
-from diffkitsune.validation import (
-    MAX_REQUEST_BYTES,
-    ValidationError,
-    parse_body,
-    validate_event,
-)
+from diffkitsune.validation import MAX_REQUEST_BYTES, ValidationError
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8420
@@ -145,23 +141,16 @@ def create_app(db_path: str | Path, redact_keys: frozenset[str] | None = None) -
             return _rejected(413, "payload_too_large", f"request exceeds {MAX_REQUEST_BYTES} bytes")
 
         try:
-            event = validate_event(parse_body(raw))
+            result: dict[str, Any] = await run_in_threadpool(ingest, raw, db_path, redact_keys)
         except ValidationError as error:
+            if error.__cause__ is not None:
+                logger.warning("telemetry scrub failed: %s", type(error.__cause__).__name__)
             return _rejected(400, error.code, error.message)
-
-        try:
-            result: dict[str, Any] = await run_in_threadpool(
-                storage.insert_event, db_path, event, redact_keys
-            )
         except sqlite3.OperationalError:
             return _error(503, "unavailable", "storage_unavailable", "storage is temporarily unavailable")
         except sqlite3.Error:
             logger.exception("telemetry storage error")
             return _error(500, "error", "internal_error", "the event could not be stored")
-        except Exception as error:
-            # Scrubbing and hashing run before the write; if they fail, nothing is stored.
-            logger.warning("telemetry scrub failed: %s", type(error).__name__)
-            return _rejected(400, "scrub_failed", "payload could not be scrubbed safely")
 
         logger.info("telemetry %d %s", HTTP_STATUS[result["status"]], result["status"])
         return JSONResponse(status_code=HTTP_STATUS[result["status"]], content=result)
