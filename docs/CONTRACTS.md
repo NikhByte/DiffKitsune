@@ -1,6 +1,6 @@
 # DiffKitsune Contracts
 
-These contracts define DiffKitsune 1.0. Every rule here is covered by the test suite or by `scripts/acceptance.sh`.
+These contracts define DiffKitsune 1.1. Every rule here is covered by the test suite or by `scripts/acceptance.sh`.
 
 ## Product Boundary
 
@@ -20,6 +20,7 @@ These contracts define DiffKitsune 1.0. Every rule here is covered by the test s
 | `seq` | Integer | Yes | Must be 0 or greater; allocated by SDK |
 | `step` | String | Yes | Named execution step; 1–100 characters |
 | `source_file` | String or null | No | Caller filename or explicit override; maximum 500 characters |
+| `source_line` | Integer or null | No | Line in `source_file`, a whole number of 1 or more (up to the largest integer SQLite can store) |
 | `payload` | JSON object | Yes | Must be an object; arrays and scalar values are not accepted as the root payload |
 
 - Maximum complete request size: 256 KiB (262,144 bytes).
@@ -263,9 +264,9 @@ Stored value:
 - SQLite is the only database.
 - The database runs in WAL mode.
 - A new database file, and its `-wal` and `-shm` files, can be read and written only by the user who created them (mode `0600`). Starting the server or importing removes other users' access from a database that has it.
-- Each stored event contains `session_id`, `session_name`, `seq`, `step`, `source_file`, scrubbed `payload`, and a server-generated UTC creation time.
+- Each stored event contains `session_id`, `session_name`, `seq`, `step`, `source_file`, `source_line`, scrubbed `payload`, and a server-generated UTC creation time.
 - `(session_id, seq)` is a unique database constraint.
-- Duplicate comparison covers `session_name`, `step`, `source_file`, and the canonical scrubbed payload. The SHA-256 `content_hash` stores that comparison value; it is not a security signature.
+- Duplicate comparison covers `session_name`, `step`, `source_file`, and the canonical scrubbed payload. The SHA-256 `content_hash` stores that comparison value; it is not a security signature. `source_line` is left out, because lines move with every edit: the same event with another line is a `duplicate`, and the stored line is kept.
 - `payload_json` contains canonical scrubbed JSON. The original request body is never stored.
 - `created_at_utc` is used for display and recent-session listing only; it never controls event ordering.
 - A successful API response is returned only after the event is committed.
@@ -276,8 +277,8 @@ Stored value:
 - Events are read in ascending `seq` order.
 - DiffKitsune does not silently repair, reorder, or invent missing events.
 - Database migrations must be explicit and testable.
-- The schema version is stored in SQLite's `user_version`; this release writes version 1. Starting the server or importing marks a database with no recorded version (one made before 1.0, with the same schema) as version 1. A database with a higher version than DiffKitsune understands is refused with a one-line error and exit code 1, and is not changed.
-- The schema is defined in `src/diffkitsune/migrations/001_create_events.sql`, shipped inside the package, and contains only the `events` table.
+- The schema version is stored in SQLite's `user_version`; this release writes version 2, which added `source_line`. Starting the server or importing upgrades a version 1 database, or one with no recorded version (made before 1.0, with the same schema as version 1), in one transaction: it is either upgraded completely or left as it was, and its events are kept with no line. The upgrade is one way; DiffKitsune 1.0 refuses to write to an upgraded database. Commands that only read never upgrade, and read a version 1 database as it is. A database with a higher version than DiffKitsune understands is refused with a one-line error and exit code 1, and is not changed.
+- The schema is defined by the numbered files in `src/diffkitsune/migrations`, applied in order, shipped inside the package, and contains only the `events` table.
 - Each storage operation owns its SQLite connection; request threads never share one unsafe default connection.
 - Automatic retention is unsupported; data is deleted only by `diffkitsune prune` (see Prune Contract).
 
@@ -403,21 +404,21 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 ```json
 {
   "format": "diffkitsune-session",
-  "format_version": 1,
-  "exported_by": "diffkitsune 1.0.0",
+  "format_version": 2,
+  "exported_by": "diffkitsune 1.1.0",
   "session_id": "sess_…",
   "session_name": "checkout",
   "events": [
     {"seq": 0, "step": "gateway_received", "session_name": "checkout", "source_file": "gateway.py",
-     "created_at_utc": "2026-12-15T10:00:00.000Z", "payload": {"user": {"role": "admin"}}}
+     "source_line": 24, "created_at_utc": "2026-12-15T10:00:00.000Z", "payload": {"user": {"role": "admin"}}}
   ]
 }
 ```
 
 - Export reads the database read-only. Events are in `seq` order and their payloads are the stored, already scrubbed values. The file is UTF-8 JSON with one top-level field per line and one event per line.
 - The file defaults to `diffkitsune-SESSION_ID.json` in the working directory; `--out -` writes to standard output. An existing file is not overwritten without `--force`. An unknown session is `not_found` with exit code 1.
-- Import reads a file, or standard input for `-`, as strict JSON (the same parser as the HTTP endpoint). `format` must be `diffkitsune-session` and `format_version` must be `1`.
-- Each event must have only the fields above. With the document's `session_id`, or the one given by `--as`, it must pass the Event Request Contract, including the 262,144-byte limit; `created_at_utc` must have the stored `YYYY-MM-DDTHH:MM:SS.mmmZ` form and is kept. A `seq` may appear once.
+- Import reads a file, or standard input for `-`, as strict JSON (the same parser as the HTTP endpoint). `format` must be `diffkitsune-session` and `format_version` must be `1` or `2`; exports are written as `2`, which added `source_line`.
+- Each event must have only the fields above (without `source_line` in format 1). With the document's `session_id`, or the one given by `--as`, it must pass the Event Request Contract, including the 262,144-byte limit; `created_at_utc` must have the stored `YYYY-MM-DDTHH:MM:SS.mmmZ` form and is kept. A `seq` may appear once.
 - Imported payloads are scrubbed again with the built-in rules and `DIFFKITSUNE_REDACT_KEYS`.
 - Import is all or nothing, in one write transaction. Events already present with the same content count as duplicates. If an event with the same `session_id` and `seq` holds different content, nothing is imported, the clash is reported as `conflict`, and the exit code is 1; `--as` imports under another ID.
 - A malformed document imports nothing and exits with code 1, naming the first problem.

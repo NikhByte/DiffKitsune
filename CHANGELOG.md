@@ -3,6 +3,17 @@
 All notable changes to DiffKitsune are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## 1.1.0 - Unreleased
+
+### Changed
+
+- The database has a new schema version, 2, with a `source_line` column.
+  `diffkitsune up` and `import` upgrade an older database once and keep its
+  events. The upgrade is one way: 1.0 can still read the database, but its
+  `up` and `import` refuse it.
+- `diffkitsune export` writes format version 2, which carries `source_line`.
+  `import` reads versions 1 and 2; 1.0 refuses version 2 with a clear error.
+
 ## 1.0.0 - 2026-12-31
 
 ### Added

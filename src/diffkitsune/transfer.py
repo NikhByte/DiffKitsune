@@ -12,9 +12,11 @@ from diffkitsune import __version__, storage
 from diffkitsune.validation import MAX_REQUEST_BYTES, ValidationError, validate_event
 
 FORMAT = "diffkitsune-session"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2  # 2 (1.1) added source_line; version 1 files can still be imported
 _TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z")
-_EVENT_FIELDS = ("seq", "step", "session_name", "source_file", "created_at_utc", "payload")
+_EVENT_FIELDS_V1 = ("seq", "step", "session_name", "source_file", "created_at_utc", "payload")
+_EVENT_FIELDS = ("seq", "step", "session_name", "source_file", "source_line", "created_at_utc", "payload")
+_FIELDS_BY_VERSION = {1: _EVENT_FIELDS_V1, 2: _EVENT_FIELDS}
 
 
 class TransferError(ValueError):
@@ -46,8 +48,10 @@ def export_text(document: dict[str, Any]) -> str:
 def _events_from(document: Any, session_id: str | None) -> list[dict[str, Any]]:
     if not isinstance(document, dict) or document.get("format") != FORMAT:
         raise TransferError("not a DiffKitsune session export")
-    if document.get("format_version") != FORMAT_VERSION:
-        raise TransferError(f"unsupported format_version; this version reads {FORMAT_VERSION}")
+    version = document.get("format_version")
+    if type(version) is not int or version not in _FIELDS_BY_VERSION:
+        raise TransferError("unsupported format_version; this version reads 1 and 2")
+    fields = _FIELDS_BY_VERSION[version]
     target = session_id if session_id is not None else document.get("session_id")
     raw_events = document.get("events")
     if not isinstance(raw_events, list) or not raw_events:
@@ -56,8 +60,8 @@ def _events_from(document: Any, session_id: str | None) -> list[dict[str, Any]]:
     events, seen = [], set()
     for index, raw in enumerate(raw_events):
         where = f"event {index}"
-        if not isinstance(raw, dict) or set(raw) - set(_EVENT_FIELDS):
-            raise TransferError(f"{where}: must be an object with only {', '.join(_EVENT_FIELDS)}")
+        if not isinstance(raw, dict) or set(raw) - set(fields):
+            raise TransferError(f"{where}: must be an object with only {', '.join(fields)}")
         body = {key: value for key, value in raw.items() if key != "created_at_utc"}
         body["session_id"] = target
         try:

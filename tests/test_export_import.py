@@ -25,7 +25,8 @@ def event(seq: int, payload: dict, session_id: str = "sess_a", name: str = "chec
 def source(tmp_path: Path) -> Path:
     db = tmp_path / "source.db"
     storage.init_db(db)
-    storage.insert_events(db, [event(0, {"total": 100, "password": "hunter2"}), event(1, {"total": 50}),
+    storage.insert_events(db, [event(0, {"total": 100, "password": "hunter2"}),
+                               {**event(1, {"total": 50}), "source_line": 12},
                                event(2, {"total": 50, "note": "ünïcode"})])
     return db
 
@@ -41,12 +42,14 @@ def export_to(source: Path, tmp_path: Path) -> Path:
 def test_export_document(source: Path, tmp_path: Path) -> None:
     document = json.loads(export_to(source, tmp_path).read_text(encoding="utf-8"))
     assert document["format"] == "diffkitsune-session"
-    assert document["format_version"] == 1
+    assert document["format_version"] == 2
     assert document["exported_by"].startswith("diffkitsune ")
     assert (document["session_id"], document["session_name"]) == ("sess_a", "checkout")
     assert [e["seq"] for e in document["events"]] == [0, 1, 2]
     first = document["events"][0]
-    assert set(first) == {"seq", "step", "session_name", "source_file", "created_at_utc", "payload"}
+    assert set(first) == {"seq", "step", "session_name", "source_file", "source_line", "created_at_utc",
+                          "payload"}
+    assert [e["source_line"] for e in document["events"]] == [None, 12, None]
     assert first["payload"] == {"password": "[REDACTED]", "total": 100}
     assert "hunter2" not in json.dumps(document)
     assert document["events"][2]["payload"]["note"] == "ünïcode"
@@ -150,7 +153,12 @@ GOOD_EVENT = {"seq": 0, "step": "s", "session_name": "n", "source_file": None,
     [
         ([], "not a DiffKitsune session export"),
         ({"format": "other"}, "not a DiffKitsune session export"),
-        ({"format": "diffkitsune-session", "format_version": 2}, "unsupported format_version"),
+        ({"format": "diffkitsune-session", "format_version": 3}, "unsupported format_version"),
+        ({"format": "diffkitsune-session", "format_version": True}, "unsupported format_version"),
+        ({"format": "diffkitsune-session", "format_version": 1, "session_id": "s",
+          "events": [{**GOOD_EVENT, "source_line": 3}]}, "event 0: must be an object"),
+        ({"format": "diffkitsune-session", "format_version": 2, "session_id": "s",
+          "events": [{**GOOD_EVENT, "source_line": 0}]}, "event 0: source_line must be a whole number"),
         ({"format": "diffkitsune-session", "format_version": 1, "session_id": "s", "events": []},
          "events must be a non-empty list"),
         ({"format": "diffkitsune-session", "format_version": 1, "session_id": "s", "events": [[]]},
@@ -203,8 +211,8 @@ def test_insert_events_stop_on_conflict_rolls_back(tmp_path: Path) -> None:
 
 
 def test_export_session_uses_the_first_name() -> None:
-    events = [{**event(0, {}, name="first"), "created_at_utc": "t"},
-              {**event(1, {}, name="second"), "created_at_utc": "t"}]
+    events = [{**event(0, {}, name="first"), "source_line": None, "created_at_utc": "t"},
+              {**event(1, {}, name="second"), "source_line": None, "created_at_utc": "t"}]
     document = transfer.export_session(events)
     assert document["session_name"] == "first"
     assert [e["session_name"] for e in document["events"]] == ["first", "second"]

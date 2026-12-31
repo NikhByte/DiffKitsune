@@ -24,9 +24,11 @@ DEFAULT_SESSION_LIMIT = 20
 MAX_SESSION_LIMIT = 100
 MAX_SEQ = 2**63 - 1  # the largest integer SQLite can store
 MIGRATION = "001_create_events.sql"
+LINE_MIGRATION = "002_add_source_line.sql"
 # Stored in SQLite's user_version. 0 means a database from before 1.0, which
-# has the same schema as version 1 and is marked as 1 the first time it opens.
-SCHEMA_VERSION = 1
+# has the same schema as version 1. Version 2 (1.1) added source_line.
+SCHEMA_VERSION = 2
+LINE_SCHEMA_VERSION = 2
 
 
 class SchemaTooNew(sqlite3.DatabaseError):
@@ -115,11 +117,11 @@ def connect(path: str | Path, read_only: bool = False) -> sqlite3.Connection:
     return connection
 
 
-def migration_sql() -> str:
-    """Return the schema SQL shipped inside the package."""
+def migration_sql(name: str = MIGRATION) -> str:
+    """Return one migration's SQL, shipped inside the package."""
     return (
         resources.files("diffkitsune")
-        .joinpath("migrations", MIGRATION)
+        .joinpath("migrations", name)
         .read_text(encoding="utf-8")
     )
 
@@ -129,8 +131,29 @@ def schema_version(connection: sqlite3.Connection) -> int:
     return connection.execute("PRAGMA user_version").fetchone()[0]
 
 
+def _upgrade(connection: sqlite3.Connection) -> None:
+    """Bring an older schema up to date in one transaction, all or nothing.
+
+    The version is read again under the write lock, because another program
+    may have upgraded the database while this one waited.
+    """
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        found = schema_version(connection)
+        if found > SCHEMA_VERSION:
+            raise SchemaTooNew(found)
+        if found < LINE_SCHEMA_VERSION:
+            connection.execute(migration_sql(LINE_MIGRATION))
+        if found < SCHEMA_VERSION:
+            connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        connection.execute("COMMIT")
+    except BaseException:
+        connection.execute("ROLLBACK")
+        raise
+
+
 def init_db(path: str | Path) -> None:
-    """Apply the migration and record the schema version. Safe to run more than once.
+    """Create or upgrade the schema and record its version. Safe to run more than once.
 
     A database that other users can read is made private to its owner.
 
@@ -144,7 +167,7 @@ def init_db(path: str | Path) -> None:
         _make_private(path)
         connection.executescript(migration_sql())
         if found < SCHEMA_VERSION:
-            connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            _upgrade(connection)
 
 
 def canonical_json(value: Any) -> str:
@@ -161,7 +184,11 @@ def canonical_json(value: Any) -> str:
 def content_hash(
     session_name: str, step: str, source_file: str | None, scrubbed_payload: Any
 ) -> str:
-    """SHA-256 of the fields that decide duplicate versus conflict."""
+    """SHA-256 of the fields that decide duplicate versus conflict.
+
+    source_line is left out: lines move with every edit, so a different line
+    alone is not different content.
+    """
     material = canonical_json(
         {
             "payload": scrubbed_payload,
@@ -213,6 +240,7 @@ def insert_events(
             canonical_json(payload),
             content_hash(event["session_name"], event["step"], source_file, payload),
             event["created_at_utc"] if keep_created_at else None,
+            event.get("source_line"),
         ))
 
     results = []
@@ -224,10 +252,10 @@ def insert_events(
                     """
                     INSERT INTO events (
                         session_id, session_name, seq, step, source_file,
-                        payload_json, content_hash, created_at_utc
+                        payload_json, content_hash, created_at_utc, source_line
                     )
                     VALUES (?, ?, ?, ?, ?, ?, ?,
-                            COALESCE(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))
+                            COALESCE(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), ?)
                     ON CONFLICT (session_id, seq) DO NOTHING
                     """,
                     row,
@@ -263,17 +291,20 @@ def read_session_events(
     """Return a session's events in ascending seq order; [] if it is unknown.
 
     With a limit, only the first `limit` events by seq are returned. from_seq
-    and to_seq keep only events in that inclusive seq range.
+    and to_seq keep only events in that inclusive seq range. source_line is
+    None for events stored without one, as in a database not yet upgraded.
     """
     low = 0 if from_seq is None else from_seq
     high = MAX_SEQ if to_seq is None else min(to_seq, MAX_SEQ)
     if low > high:
         return []
     with closing(connect(path, read_only)) as connection:
+        # Reading never upgrades, so an older database has no such column yet.
+        line = "source_line" if schema_version(connection) >= LINE_SCHEMA_VERSION else "NULL"
         rows = connection.execute(
-            """
+            f"""
             SELECT session_id, session_name, seq, step, source_file,
-                   payload_json, created_at_utc
+                   payload_json, created_at_utc, {line}
             FROM events
             WHERE session_id = ? AND seq >= ? AND seq <= ?
             ORDER BY seq ASC
@@ -289,6 +320,7 @@ def read_session_events(
             "seq": row[2],
             "step": row[3],
             "source_file": row[4],
+            "source_line": row[7],
             "payload": json.loads(row[5]),
             "created_at_utc": row[6],
         }

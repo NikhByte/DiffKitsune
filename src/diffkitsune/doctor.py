@@ -49,8 +49,9 @@ def _database(db_path: Path, source: str) -> dict[str, Any]:
                   else f"could not be read ({type(error).__name__})")
         return _check(FAIL, "database", f"{where} {reason}",
                       "move the file aside, or point --db or DIFFKITSUNE_DB at another file")
-    schema = (f"schema {version}" if version else
-              f"schema not recorded yet (marked as {storage.SCHEMA_VERSION} when the server next starts)")
+    schema = f"schema {version}" if version else "schema not recorded"
+    if version < storage.SCHEMA_VERSION:
+        schema += f" (upgraded to {storage.SCHEMA_VERSION} the next time DiffKitsune writes to it)"
     return _check(OK, "database",
                   f"{where}: {_count(sessions, 'session')}, {_count(events, 'event')}, {schema}")
 

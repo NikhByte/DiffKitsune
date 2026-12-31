@@ -36,7 +36,7 @@ def rejection(body) -> ValidationError:
 
 
 def test_contract_example_is_valid() -> None:
-    assert validate_event(valid_event()) == valid_event()
+    assert validate_event(valid_event()) == {**valid_event(), "source_line": None}
 
 
 def test_source_file_is_optional_and_may_be_null() -> None:
@@ -53,6 +53,7 @@ def test_boundary_lengths_are_accepted() -> None:
         session_name="n" * 100,
         step="t" * 100,
         source_file="f" * 500,
+        source_line=2**63 - 1,
         seq=0,
         payload={},
     )
@@ -101,9 +102,14 @@ def test_each_required_field_is_required(field: str) -> None:
         ("step", ["a"]),
         ("source_file", "f" * 501),
         ("source_file", 3),
+        ("source_line", 0),
+        ("source_line", 2**63),
+        ("source_line", True),
+        ("source_line", 4.0),
+        ("source_line", "42"),
     ],
 )
-def test_string_field_rules(field: str, value) -> None:
+def test_field_rules(field: str, value) -> None:
     assert rejection(valid_event(**{field: value})).code == f"invalid_{field}"
 
 
