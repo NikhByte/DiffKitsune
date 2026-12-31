@@ -1,5 +1,5 @@
 include CHANGELOG.md
-graft docs
+include docs/CONTRACTS.md
 graft examples
 graft scripts
 graft tests
