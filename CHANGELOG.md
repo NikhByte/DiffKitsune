@@ -102,6 +102,7 @@ All notable changes to DiffKitsune are listed here. Versions follow
   and `diff` open the database read-only like the others.
 - `requires-python` is now `>=3.12` with no upper bound, so pip on a newer
   Python than CI covers still installs DiffKitsune instead of refusing.
+- Stopping `diffkitsune up` with Ctrl+C exits with code 0 and no traceback.
 - Piping output into a reader that stops early, such as `head`, exits
   quietly instead of printing a `BrokenPipeError` traceback.
 

@@ -1,5 +1,6 @@
 import io
 import json
+import signal
 import socket
 import sqlite3
 import subprocess
@@ -238,6 +239,29 @@ def test_up_on_a_taken_port_is_one_clear_error(db: Path, capsys: pytest.CaptureF
         f"error: port {port} is already in use. Is DiffKitsune already running? "
         f"Check with: diffkitsune doctor --port {port}, or pick another port with --port"
     ]
+
+
+def test_ctrl_c_stops_the_server_without_a_traceback(tmp_path: Path) -> None:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    command = [sys.executable, "-c", "import sys; from diffkitsune.cli import main; sys.exit(main())",
+               "--db", str(tmp_path / "stop.db"), "up", "--port", str(port)]
+    server = subprocess.Popen(command, stderr=subprocess.PIPE, text=True)
+    try:
+        started = ""
+        for line in server.stderr:
+            started += line
+            if "startup complete" in line:
+                break
+        server.send_signal(signal.SIGINT)
+        _, rest = server.communicate(timeout=10)
+    finally:
+        server.kill()
+
+    assert server.returncode == 0, started + rest
+    assert "Finished server process" in rest
+    assert "Traceback" not in rest
 
 
 def test_bind_returns_a_bound_socket_on_a_free_port() -> None:

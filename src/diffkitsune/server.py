@@ -214,5 +214,7 @@ def run(db_path: str | Path, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT)
         # uvicorn does not announce sockets it was handed, so say where we listen.
         logger.info("listening on http://%s:%d (press Ctrl+C to quit)", host, sock.getsockname()[1])
         uvicorn.Server(uvicorn.Config(app, host=host, port=port)).run(sockets=[sock])
+    except KeyboardInterrupt:
+        pass  # Ctrl+C: uvicorn has already shut down cleanly, then raises it again
     finally:
         sock.close()
