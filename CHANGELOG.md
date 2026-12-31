@@ -66,8 +66,19 @@ All notable changes to DiffKitsune are listed here. Versions follow
 - Acceptance check 16: a built wheel installs in a clean virtual environment
   and finds the mutation. CI also builds the package and runs `twine check`.
 
+### Security
+
+- The server answers only requests whose `Host` header is `127.0.0.1`,
+  `localhost` or `[::1]`. Before, a website could point its own domain at your
+  machine and write fake events through your browser.
+- The database file can be read and written only by its owner. An existing
+  database is changed the next time the server starts.
+
 ### Changed
 
+- A capture that gets no reply in time returns the error `no_reply` and warns
+  that the snapshot may or may not be recorded. It used to say there was no
+  server, even when the event had been saved.
 - The first mutation ranks a changed array by the items that changed in it.
   A list that only lost an item no longer outranks a value that changed
   elsewhere in the same step, so the headline shows the changed value.

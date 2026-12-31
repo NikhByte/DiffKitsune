@@ -94,6 +94,7 @@ def diff_payloads(before: Any, after: Any) -> list[dict[str, Any]]:
 
 
 MAX_ALIGNED_ITEMS = 2_000
+MAX_ARRAY_DEPTH = 100
 
 
 def first_mutation_key(difference: dict[str, Any]) -> tuple[int, str]:
@@ -116,16 +117,26 @@ def expand_arrays(difference: dict[str, Any]) -> list[dict[str, Any]]:
     other's place are compared, and nested objects and arrays inside them are
     split further. An added item is reported at its new index, a
     removed item at its old one. Arrays longer than MAX_ALIGNED_ITEMS are
-    compared index by index. Any other difference is returned unchanged.
+    compared index by index, and arrays nested more than MAX_ARRAY_DEPTH deep
+    are kept whole. Any other difference is returned unchanged.
     Seq, step and source file metadata is copied onto every item.
     """
+    return _expand_arrays(difference, MAX_ARRAY_DEPTH)
+
+
+def _expand_arrays(difference: dict[str, Any], levels: int) -> list[dict[str, Any]]:
+    """expand_arrays, splitting at most `levels` arrays inside each other."""
     before, after = difference["before"], difference["after"]
-    if difference["kind"] != CHANGED or not (isinstance(before, list) and isinstance(after, list)):
+    if (levels == 0 or difference["kind"] != CHANGED
+            or not (isinstance(before, list) and isinstance(after, list))):
         return [difference]
     meta = {key: difference[key] for key in ("from_seq", "to_seq", "step", "source_file")
             if key in difference}
     path = difference["path"]
     parts: list[dict[str, Any]] = []
+    # Both walks below often compare the same two items. Remembering the result
+    # keeps the work from doubling at every level of nested arrays.
+    seen: dict[tuple[int, int], list[dict[str, Any]]] = {}
 
     def removed(index: int) -> None:
         parts.append({**_difference(f"{path}/{index}", REMOVED, before[index], None, True, False), **meta})
@@ -134,9 +145,12 @@ def expand_arrays(difference: dict[str, Any]) -> list[dict[str, Any]]:
         parts.append({**_difference(f"{path}/{index}", ADDED, None, after[index], False, True), **meta})
 
     def compared(old: int, new: int) -> None:
-        for inner in diff_payloads(before[old], after[new]):
-            inner.update(path=f"{path}/{new}" + inner["path"], **meta)
-            parts.extend(expand_arrays(inner))
+        if (old, new) not in seen:
+            items = seen[old, new] = []
+            for inner in diff_payloads(before[old], after[new]):
+                inner.update(path=f"{path}/{new}" + inner["path"], **meta)
+                items.extend(_expand_arrays(inner, levels - 1))
+        parts.extend(seen[old, new])
 
     def walk(opcodes) -> list[dict[str, Any]]:
         parts.clear()

@@ -1,6 +1,8 @@
 import gc
 import json
+import os
 import sqlite3
+import stat
 import threading
 import warnings
 from contextlib import closing
@@ -8,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from diffkitsune import storage
 from diffkitsune.scrub import REDACTED
 from diffkitsune.storage import (
     DEFAULT_SESSION_LIMIT,
@@ -338,3 +341,48 @@ def test_list_sessions_default_limit_is_20(db: Path) -> None:
 def test_list_sessions_rejects_out_of_range_limit(db: Path, limit: int) -> None:
     with pytest.raises(ValueError):
         list_sessions(db, limit=limit)
+
+
+# File permissions
+
+
+def modes(path: Path) -> set[int]:
+    files = [Path(f"{path}{suffix}") for suffix in ("", "-wal", "-shm")]
+    return {stat.S_IMODE(file.stat().st_mode) for file in files if file.exists()}
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX file permissions")
+def test_new_database_is_private_to_its_owner(tmp_path: Path) -> None:
+    path = tmp_path / "new.db"
+    storage.init_db(path)
+
+    with closing(storage.connect(path)) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute("ROLLBACK")
+        assert Path(f"{path}-wal").exists()
+        assert modes(path) == {0o600}
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX file permissions")
+def test_existing_database_is_made_private(tmp_path: Path) -> None:
+    path = tmp_path / "old.db"
+    storage.init_db(path)
+    path.chmod(0o644)
+
+    with closing(storage.connect(path)) as connection:  # keeps the -wal and -shm files in place
+        connection.execute("SELECT * FROM events").fetchall()
+        for suffix in ("-wal", "-shm"):
+            Path(f"{path}{suffix}").chmod(0o644)
+        storage.init_db(path)
+        assert modes(path) == {0o600}
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs POSIX file permissions")
+def test_a_file_that_is_not_a_database_keeps_its_permissions(tmp_path: Path) -> None:
+    path = tmp_path / "notes.txt"
+    path.write_text("not a database, just some notes " * 10)
+    path.chmod(0o644)
+
+    with pytest.raises(sqlite3.DatabaseError):
+        storage.init_db(path)
+    assert modes(path) == {0o644}

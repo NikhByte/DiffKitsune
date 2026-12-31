@@ -145,7 +145,7 @@ class Trace:
         self._url = url.rstrip("/")
         self._next_seq = 0
         self._lock = threading.Lock()
-        self._warned = False
+        self._warned: set[str] = set()  # the kinds of problem already reported
         self._recorded = 0  # captures the server stored or already had
         # An empty ProxyHandler makes sure local captures never go through a proxy.
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -268,19 +268,16 @@ class Trace:
             return {"status": UNAVAILABLE, "session_id": self.session_id, "seq": None,
                     "error": "client_error"}
 
-    def _warn_unreachable(self) -> None:
-        """Write one line to stderr the first time this Trace cannot reach the server."""
+    def _warn_once(self, kind: str, message: str) -> None:
+        """Write one line to stderr the first time this Trace meets this kind of problem."""
         with self._lock:
-            if self._warned:
+            if kind in self._warned:
                 return
-            self._warned = True
+            self._warned.add(kind)
         if os.environ.get("DIFFKITSUNE_QUIET", "") not in ("", "0"):
             return
         try:
-            sys.stderr.write(
-                f"diffkitsune: no server at {self._url}; nothing is being recorded for "
-                f"session {self.session_id}. Start it with: diffkitsune up\n"
-            )
+            sys.stderr.write(f"diffkitsune: {message}\n")
             sys.stderr.flush()
         except Exception:
             pass
@@ -314,9 +311,26 @@ class Trace:
             return {"status": REJECTED, "session_id": self.session_id, "seq": seq,
                     "error": reply.get("error", f"http_{error.code}"),
                     "message": reply.get("message", "")}
-        except OSError:
-            # Connection refused, connection errors and timeouts: nothing is listening.
-            self._warn_unreachable()
+        except OSError as error:
+            # urllib wraps errors from connecting and sending, but not from waiting for the reply.
+            reason = error.reason if isinstance(error, urllib.error.URLError) else error
+            if isinstance(reason, (TimeoutError, ConnectionResetError, ConnectionAbortedError,
+                                   BrokenPipeError)):
+                # Something is listening and may have saved the event before we stopped waiting.
+                self._warn_once(
+                    "no_reply",
+                    f"no usable reply from {self._url} (timeout {self.timeout:g} s); a snapshot of session "
+                    f"{self.session_id} may or may not be recorded. If this repeats, run: "
+                    f"diffkitsune doctor, or pass a longer timeout to Trace",
+                )
+                return {"status": UNAVAILABLE, "session_id": self.session_id, "seq": seq,
+                        "error": "no_reply",
+                        "message": "the server did not reply in time; the event may still have been stored"}
+            self._warn_once(
+                "no_server",
+                f"no server at {self._url}; nothing is being recorded for "
+                f"session {self.session_id}. Start it with: diffkitsune up",
+            )
             return {"status": UNAVAILABLE, "session_id": self.session_id, "seq": seq,
                     "error": "server_unavailable"}
         except ValueError:
