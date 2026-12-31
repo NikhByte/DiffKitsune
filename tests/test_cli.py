@@ -58,7 +58,9 @@ def test_diff_compact_layout(db: Path) -> None:
     assert '\u2212 /user/plan      "pro"' in output
     assert "+ /user/discount  0" in output
     assert "\033[" not in output
-    assert "diffkitsune diff sess_acceptance_001 --verbose" in output
+    flat = " ".join(line.strip("\u2502 ") for line in output.splitlines())
+    assert f"diffkitsune --db {db} diff sess_acceptance_001 --json" in flat
+    assert "sess_acceptance_001 --verbose" in flat
 
 
 def test_diff_shows_only_changed_array_items(db: Path) -> None:

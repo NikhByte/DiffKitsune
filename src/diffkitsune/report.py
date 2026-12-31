@@ -44,6 +44,7 @@ def analyze_diff(
     session_name: str | None,
     event_count: int,
     expanded_groups: dict[tuple, list[dict[str, Any]]],
+    db_path: str | None = None,
 ) -> dict[str, Any]:
     """Build deterministic health score, concerns, fixes, and agent prompt."""
     status = result.get("status")
@@ -157,23 +158,29 @@ def analyze_diff(
     # Build a compact, copy-pasteable prompt for AI coding agents.
     ignored = result.get("ignored") or []
     ignore_flag = "".join(f" --ignore {p}" for p in ignored)
+    db_flag = f" --db {db_path}" if db_path else ""
     if status == "changed":
         first_step = result["step"]
         first_file = result["source_file"] or "(unknown file)"
         first_path = result["path"]
         agent_prompt = (
-            f"Use DiffKitsune MCP (diff_session / show_session) on {session_id}"
+            f"Inspect DiffKitsune session {session_id}"
+            f"{' (db: ' + db_path + ')' if db_path else ''}"
             f"{' ignoring ' + ', '.join(ignored) if ignored else ''}. "
-            f"First change: {first_path} at step '{first_step}' ({first_file}). "
-            f"Explain if this is expected or a bug, and propose the minimal fix."
+            f"Use DiffKitsune MCP (diff_session / show_session), or if MCP is unavailable run: "
+            f"diffkitsune{db_flag} diff {session_id}{ignore_flag} --json. "
+            f"First change: {first_path} at '{first_step}' ({first_file}). "
+            f"Explain if expected or a bug, and propose the minimal fix."
         )
-        cli_hint = f"diffkitsune diff {session_id}{ignore_flag} --verbose"
+        cli_hint = f"diffkitsune{db_flag} diff {session_id}{ignore_flag} --verbose"
     else:
         agent_prompt = (
-            f"Use DiffKitsune MCP (show_session) on {session_id} to verify "
-            f"all {event_count} recorded steps stayed consistent."
+            f"Inspect DiffKitsune session {session_id}"
+            f"{' (db: ' + db_path + ')' if db_path else ''} "
+            f"via MCP (show_session) or run: diffkitsune{db_flag} show {session_id}. "
+            f"Verify all {event_count} recorded steps stayed consistent."
         )
-        cli_hint = f"diffkitsune show {session_id}"
+        cli_hint = f"diffkitsune{db_flag} show {session_id}"
 
     return {
         "score": score,
@@ -242,10 +249,11 @@ def render_diff_report(
     expanded_groups: dict[tuple, list[dict[str, Any]]],
     style: Any,
     box_width: int = 86,
+    db_path: str | None = None,
 ) -> list[str]:
     """Render the full boxed DiffKitsune report for terminal display."""
     inner = box_width - 4
-    info = analyze_diff(result, session_name, event_count, expanded_groups)
+    info = analyze_diff(result, session_name, event_count, expanded_groups, db_path=db_path)
     status = result["status"]
     score = info["score"]
     score_color = "green" if score >= 85 else ("yellow" if score >= 60 else "red")

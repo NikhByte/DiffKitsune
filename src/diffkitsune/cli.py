@@ -484,7 +484,7 @@ def _print_compare(result: dict[str, Any], name_a: str, name_b: str, out: TextIO
 
 
 def _print_diff(result: dict[str, Any], session_name: str | None, event_count: int,
-                out: TextIO) -> None:
+                out: TextIO, db_path: Any = None) -> None:
     from diffkitsune.report import render_diff_report
 
     style = _Style(out)
@@ -498,7 +498,11 @@ def _print_diff(result: dict[str, Any], session_name: str | None, event_count: i
         print("insufficient_data: a diff needs at least two stored events", file=out)
         return
     groups = _changes(result["differences"]) if status == "changed" else {}
-    for line in render_diff_report(result, session_name, event_count, groups, style):
+    shown_db = None
+    default_path = os.path.abspath(os.path.expanduser(storage.DEFAULT_DB_PATH))
+    if db_path is not None and os.path.abspath(str(db_path)) != default_path:
+        shown_db = str(db_path)
+    for line in render_diff_report(result, session_name, event_count, groups, style, db_path=shown_db):
         print(line, file=out)
 
 
@@ -806,7 +810,7 @@ def _run(argv: list[str] | None, out: TextIO | None) -> int:
         elif args.verbose:
             _print_diff_verbose(result, session_name, out)
         else:
-            _print_diff(result, session_name, len(events), out)
+            _print_diff(result, session_name, len(events), out, db_path=db_path)
         return EXIT_NOT_FOUND if result["status"] == "not_found" else EXIT_OK
     except sqlite3.Error as error:
         print(f"error: could not read the database: {type(error).__name__}", file=sys.stderr)

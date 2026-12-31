@@ -86,3 +86,12 @@ def test_stdin_file_adds_info_note():
     info = analyze_diff(result, "demo", 2, groups)
     assert info["score"] == 95
     assert any("<stdin>" in c["text"] for c in info["concerns"])
+
+
+def test_agent_prompt_includes_custom_db_and_cli_fallback():
+    result = _base_changed_result()
+    groups = {(1, 2, "billing_failed", "billing.py"): result["differences"]}
+    info = analyze_diff(result, "checkout", 3, groups, db_path="/tmp/custom.db")
+    assert "/tmp/custom.db" in info["agent_prompt"]
+    assert "diffkitsune --db /tmp/custom.db diff sess_demo1234 --json" in info["agent_prompt"]
+    assert "diffkitsune --db /tmp/custom.db diff sess_demo1234 --verbose" == info["cli_hint"]
