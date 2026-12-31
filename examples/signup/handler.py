@@ -1,6 +1,6 @@
 """A signup request passing through three middlewares, as dataclasses.
 
-Run it with a DiffKitsune server running (`diffkitsune up`):
+Run it:
 
     python examples/signup/handler.py
 

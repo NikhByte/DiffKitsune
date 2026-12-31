@@ -1,6 +1,6 @@
 """A three-stage ETL run over invoice rows: read, normalise, total.
 
-Run it with a DiffKitsune server running (`diffkitsune up`):
+Run it:
 
     python examples/etl/pipeline.py
 

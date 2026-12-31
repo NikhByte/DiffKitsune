@@ -1,6 +1,6 @@
 """Price 40 orders, one trace per order, and find the one that went wrong.
 
-Run it with a DiffKitsune server running (`diffkitsune up`):
+Run it:
 
     python examples/batch/orders.py
 

@@ -23,13 +23,14 @@ time.
 
 ## What DiffKitsune protects
 
-- **Local only.** The server listens on `127.0.0.1` and has no option to listen
+- **Local only.** Snapshots go from your program straight into a file on your
+  machine. The optional server listens on `127.0.0.1` and has no option to listen
   on another address. It accepts snapshots and answers a health check; it has no
   endpoint that returns stored data. Requests whose `Host` header names another
   machine are refused, so a website cannot write events through your browser.
 - **Private database file.** The database can be read and written only by the
-  user who created it. A database from an older version is changed to match the
-  next time `diffkitsune up` starts.
+  user who created it. A database from an older version is changed to match when
+  it is upgraded, or the next time `diffkitsune up` starts.
 - **Redaction before storage.** Values under well-known secret keys, and strings
   shaped like common tokens and private keys, become `[REDACTED]` before
   anything is written. Imported sessions are scrubbed again.

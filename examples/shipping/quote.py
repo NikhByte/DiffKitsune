@@ -1,6 +1,6 @@
 """Quote three parcels, one session each, with @trace.step on every stage.
 
-Run it with a DiffKitsune server running (`diffkitsune up`):
+Run it:
 
     python examples/shipping/quote.py
 

@@ -37,7 +37,7 @@ stop_server() { kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; 
 rows() { "$PY" -c "import sqlite3;print(sqlite3.connect('$DB').execute('SELECT COUNT(*) FROM events').fetchone()[0])"; }
 
 start_server || { echo "server did not start"; exit 1; }
-# The example sends to the default port, so point its Trace at ours.
+# Checks 1 to 17 go through a server on our port; check 18 uses none.
 SESSION=$("$PY" - <<EOF
 import sys
 sys.path.insert(0, "$REPO/examples/checkout")
@@ -280,6 +280,16 @@ IFIRST=$(NO_COLOR=1 "$DK" --db "$IDB" diff "$SESSION" | grep 'First mutation')
 EHITS=$(cat "$EXPORT" "$WORK/secrets.json" | grep -aFc -e 'fake-example-secret' -e "$JWT" -e "$AWS")
 check "17. An exported session imports into a fresh database with the same first mutation and no secret" \
   "$([ "$IFIRST" = "$FIRST" ] && [ "$EHITS" = 0 ] && echo 1)" "$IFIRST / hits=$EHITS"
+
+# 18 no server at all: the example as a user runs it
+NDB="$WORK/direct/diffkitsune.db"
+NSESSION=$(DIFFKITSUNE_DB="$NDB" "$PY" "$REPO/examples/checkout/gateway.py" 2> "$WORK/direct.err" | grep -o 'sess_[0-9a-f]*' | head -1)
+NFIRST=$(NO_COLOR=1 "$DK" --db "$NDB" diff "$NSESSION" | grep 'First mutation')
+LINE=$(grep -n 'capture("billing_failed"' "$REPO/examples/checkout/billing.py" | cut -d: -f1)
+NLEAK=$(cat "$WORK"/direct/* | grep -a -c "fake-example-secret")
+check "18. With no server, the example is saved, billing.py:$LINE is named and no secret is stored" \
+  "$([ ! -s "$WORK/direct.err" ] && [ -n "$LINE" ] && echo "$NFIRST" | grep -q "billing.py:$LINE" && [ "$NLEAK" = 0 ] && echo 1)" \
+  "$NFIRST / hits=$NLEAK $(cat "$WORK/direct.err")"
 
 echo
 echo "== Result: $PASS passed, $FAIL failed"

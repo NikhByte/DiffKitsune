@@ -188,8 +188,8 @@ def test_json_and_mcp_results_carry_the_line(db: Path) -> None:
     steps = mcp_server.show_session_tool(db, "a")["steps"]
     assert [step["source_line"] for step in steps] == [10, 42]
     assert mcp_server.show_session_tool(db, "a", 1)["source_line"] == 42
-    [row] = mcp_server.list_sessions_tool(db, changed="/n", name="n", limit=1)["sessions"]
-    assert row["match"]["source_line"] is not None
+    found = mcp_server.list_sessions_tool(db, changed="/n")["sessions"]
+    assert {row["session_id"]: row["match"]["source_line"] for row in found} == {"a": 42, "b": 7, "old": None}
 
 
 def test_the_line_survives_splitting_an_array_into_items(db: Path) -> None:

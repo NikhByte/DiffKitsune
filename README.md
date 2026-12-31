@@ -3,7 +3,7 @@
 DiffKitsune is a local Python snapshot debugger for following structured data
 across multiple files. You capture a payload at each named step of your
 program; DiffKitsune stores the snapshots in order and tells you the first
-step, field and source file where the data changed.
+step, field, source file and line where the data changed.
 
 It answers one question:
 
@@ -38,12 +38,6 @@ python -m pip install git+https://github.com/NikhByte/DiffKitsune.git
 
 ## Quick Start
 
-Start the local server in one terminal:
-
-```bash
-diffkitsune up
-```
-
 Capture snapshots from your program:
 
 ```python
@@ -55,7 +49,7 @@ trace.capture("auth_checked", order)
 trace.capture("billing_done", order)
 ```
 
-Find the first change:
+Run it, then find the first change:
 
 ```bash
 diffkitsune sessions
@@ -66,10 +60,10 @@ diffkitsune diff SESSION_ID
 checkout  sess_9aafd54a2adc4dd9a371d32bebc9196e
 3 events · 1 step changed · 3 changes · no gaps
 
-▶ First mutation  seq 1 → 2  billing_failed  examples/checkout/billing.py
+▶ First mutation  seq 1 → 2  billing_failed  examples/checkout/billing.py:18
     ~ /user/role      "admin" → null  (type changed)
 
-1 → 2  billing_failed  examples/checkout/billing.py
+1 → 2  billing_failed  examples/checkout/billing.py:18
     ~ /user/role      "admin" → null  (type changed)
     − /user/plan      "pro"
     + /user/discount  0
@@ -95,10 +89,10 @@ More examples, each with a bug to find:
 ## Capturing
 
 `Trace(name)` starts one session with a random ID. Each `capture(step, payload)`
-takes the next sequence number and records the calling file, so snapshots are
-ordered by `seq`, never by arrival time. Pass `source_file=` to name the file
-yourself, or pass the function that did the work and DiffKitsune records the
-file it is defined in. This helps when one loop captures after each stage:
+takes the next sequence number and records the calling file and line, so
+snapshots are ordered by `seq`, never by arrival time. Pass `source_file=` to name the file
+yourself, or pass the function that did the work and DiffKitsune records where
+it is defined. This helps when one loop captures after each stage:
 
 ```python
 for layer in middleware.LAYERS:
@@ -145,7 +139,7 @@ def test_checkout(diffkitsune_trace):
   diffkitsune diff sess_…
 ```
 
-Point it at another server with `--diffkitsune-url` or the `diffkitsune_url`
+The fixture saves without a server. Point it at one with `--diffkitsune-url` or the `diffkitsune_url`
 ini option. Tests that do not use the fixture are not affected.
 
 ![pytest in a terminal: a failing shipping test, followed by the diffkitsune diff command for its four snapshots](https://github.com/NikhByte/DiffKitsune/raw/main/docs/media/terminal-pytest.png)
@@ -153,20 +147,37 @@ ini option. Tests that do not use the fixture are not affected.
 ### Results and errors
 
 `capture()` never raises into your program. It returns a result whose `status`
-is `stored`, `duplicate`, `conflict`, `rejected` or `unavailable`. If the
-server is not running, it returns `unavailable` within 0.25 seconds and prints
-one line to standard error the first time, so a forgotten `diffkitsune up` does
-not go unnoticed:
+is `stored`, `duplicate`, `conflict`, `rejected` or `unavailable`. If a snapshot
+cannot be saved, because the database is locked, the disk is full or slow, or
+the file is damaged, it returns `unavailable` within 0.25 seconds and prints one
+line to standard error the first time:
 
 ```text
-diffkitsune: no server at http://127.0.0.1:8420; nothing is being recorded for session sess_…. Start it with: diffkitsune up
+diffkitsune: could not save a snapshot of session sess_… to /home/me/.diffkitsune/diffkitsune.db: file is not a database. If this repeats, run: diffkitsune doctor
 ```
 
-If a server is there but does not reply in time, the result is `unavailable`
-with error `no_reply`, and the line says that the snapshot may or may not be
+If the time runs out, the line says that the snapshot may or may not be
 recorded. On a slow machine, pass a longer wait: `Trace("checkout", timeout=1)`.
 
 Set `DIFFKITSUNE_QUIET=1` to turn these lines off.
+
+Set `DIFFKITSUNE_DISABLED=1` to record nothing at all, for example when captures
+stay in code you run every day. `capture()` then returns `unavailable` at once.
+
+### Saving through a server
+
+By default your program writes to the database itself, and several programs can
+do so at once. To send snapshots through one local process instead, start
+`diffkitsune up` and pass its address:
+
+```python
+trace = Trace("checkout", url="http://127.0.0.1:8420")
+```
+
+A `Trace` without a `url` never uses the server, even when one is running. The
+server has its own `--db` and `DIFFKITSUNE_REDACT_KEYS`; a program that saves
+directly reads `DIFFKITSUNE_DB` and `DIFFKITSUNE_REDACT_KEYS` from its own
+environment.
 
 The payload can be a `dict` or a common Python object. Dataclasses, named
 tuples and objects with `model_dump()` (such as Pydantic models) become JSON
@@ -279,7 +290,7 @@ diffkitsune view GOOD_SESSION --against BAD_SESSION   # diffkitsune-GOOD-vs-BAD.
 
 ## Redaction
 
-The server scrubs every payload before it is stored. A value is replaced with
+Every payload is scrubbed before it is stored. A value is replaced with
 `[REDACTED]` when its key is `authorization`, `api_key`, `apikey`, `token`,
 `access_token`, `refresh_token`, `password`, `secret` or `client_secret` (any
 case), or when the value is a string that starts with `Bearer ` or contains
@@ -287,10 +298,11 @@ the shape of a well-known secret: a JSON Web Token, an AWS access key ID, a
 PEM private key, a GitHub, Slack, Stripe or Google API token. The whole string
 is replaced, so a URL that carries a token is hidden too.
 
-Add your own key names when starting the server:
+Add your own key names when you run your program, or `diffkitsune up` if you use
+a server:
 
 ```bash
-DIFFKITSUNE_REDACT_KEYS=ssn,session_cookie diffkitsune up
+DIFFKITSUNE_REDACT_KEYS=ssn,session_cookie python app.py
 ```
 
 Redaction is a safety net, not a guarantee: it does not find every possible
@@ -321,7 +333,7 @@ you use a non-default database):
 }
 ```
 
-1. Run your program with `diffkitsune up` running, so there are snapshots to read.
+1. Run your program, so there are snapshots to read.
 2. The client starts `diffkitsune mcp` and offers its four tools to the model.
 3. You ask a question. The model picks a tool, and the server answers from the
    stored snapshots.
@@ -360,6 +372,12 @@ Importing the same file twice changes nothing. If that session ID already holds
 different events, nothing is imported; add `--as NEW_ID` to load it under
 another ID. Imported payloads are scrubbed again on the way in.
 
+Share an export rather than a copy of the `.db` file: the newest snapshots can
+still be in the `-wal` file beside it.
+
+An export from 1.1 needs DiffKitsune 1.1 to import; 1.1 also reads exports from
+1.0.
+
 ## Cleaning Up
 
 Sessions stay in the database until you delete them. `prune` deletes whole
@@ -381,14 +399,15 @@ latest event.
 |---|---|---|
 | Database | `--db PATH`, then `DIFFKITSUNE_DB` | `~/.diffkitsune/diffkitsune.db` |
 | Server port | `diffkitsune up --port PORT` | `8420` (always on `127.0.0.1`) |
-| Server address for the SDK | `Trace(name, url=...)` | `http://127.0.0.1:8420` |
+| Server for the SDK | `Trace(name, url=...)` | none, saves directly |
 | Capture timeout | `Trace(name, timeout=...)` | `0.25` seconds |
 | Extra keys to redact | `DIFFKITSUNE_REDACT_KEYS` | none |
-| Unreachable-server warning | `DIFFKITSUNE_QUIET=1` turns it off | on |
+| Warning about unsaved snapshots | `DIFFKITSUNE_QUIET=1` turns it off | on |
+| Recording | `DIFFKITSUNE_DISABLED=1` turns it off | on |
 
 `diffkitsune --version` prints the installed version, and `diffkitsune doctor`
 checks the setup: which database is in use and whether it opens, whether a
-server answers on the port, and the redaction settings, with a fix for each
+server answers on the port, whether recording is on, and the redaction settings, with a fix for each
 problem it finds.
 
 ## What DiffKitsune Does Not Do

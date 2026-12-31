@@ -1,6 +1,6 @@
 """Step 1 of the example checkout pipeline: receive an order.
 
-Run the pipeline with a DiffKitsune server running (`diffkitsune up`):
+Run the pipeline:
 
     python examples/checkout/gateway.py
 

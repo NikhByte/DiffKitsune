@@ -20,9 +20,8 @@ body:
       label: Steps to reproduce
       description: The smallest code and commands that show the problem.
       placeholder: |
-        1. diffkitsune up
-        2. Run this script: ...
-        3. diffkitsune diff SESSION_ID
+        1. Run this script: ...
+        2. diffkitsune diff SESSION_ID
     validations:
       required: true
   - type: textarea

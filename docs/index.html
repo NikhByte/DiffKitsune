@@ -148,10 +148,8 @@
     <div class="wrap">
       <div class="section-head"><h2 id="install-h">Your first diff in three steps</h2></div>
       <ol class="grid insts">
-        <li class="span-5 inst"><span class="inst__n" aria-hidden="true">1</span><h3>Install DiffKitsune</h3><p>Then start the server in its own terminal.</p><div class="ui codeb"><button class="copy" type="button" data-copy="c1">Copy</button><pre id="c1" tabindex="0">python -m pip install \
-git+https://github.com/NikhByte/DiffKitsune.git
-
-diffkitsune up</pre></div></li>
+        <li class="span-5 inst"><span class="inst__n" aria-hidden="true">1</span><h3>Install DiffKitsune</h3><p>There is no server to start.</p><div class="ui codeb"><button class="copy" type="button" data-copy="c1">Copy</button><pre id="c1" tabindex="0">python -m pip install \
+git+https://github.com/NikhByte/DiffKitsune.git</pre></div></li>
         <li class="span-4 inst"><span class="inst__n" aria-hidden="true">2</span><h3>Record a snapshot at each step</h3><p>Pass a dict, a dataclass or a Pydantic model.</p><div class="ui codeb"><button class="copy" type="button" data-copy="c2">Copy</button><pre id="c2" tabindex="0">from diffkitsune import Trace
 
 trace = Trace("checkout")
@@ -169,7 +167,7 @@ diffkitsune diff SESSION_ID</pre></div></li>
     <div class="wrap grid grid--top">
       <div class="span-5 stack-5"><h2 id="questions-h">Questions before you install</h2><ul class="needs"><li><span class="ic-tile"><img class="ic" src="assets/icons/python.svg" alt="" width="24" height="24" loading="lazy"></span>Python 3.12 or newer</li><li><span class="ic-tile"><img class="ic" src="assets/icons/linux-tux.svg" alt="" width="24" height="24" loading="lazy"></span>Linux</li><li><span class="ic-tile"><img class="ic" src="assets/icons/sqlite-mark.svg" alt="" width="24" height="24" loading="lazy"></span>Stores to one SQLite file</li></ul><p><a class="link" href="https://github.com/NikhByte/DiffKitsune/blob/main/docs/CONTRACTS.md">Read the full behaviour contract</a></p></div>
       <div class="faq span-6 start-7">
-        <div class="faq__item"><h3>What if the DiffKitsune server is down?</h3><p>Your program carries on. <code>capture()</code> returns <code>unavailable</code> within 0.25 seconds and prints one warning.</p></div>
+        <div class="faq__item"><h3>Can DiffKitsune slow down or crash my program?</h3><p>If a snapshot cannot be saved, <code>capture()</code> returns <code>unavailable</code> within 0.25 seconds and prints one warning. Your program carries on.</p></div>
         <div class="faq__item"><h3>Where do my snapshots go?</h3><p>Into one SQLite file, <code>~/.diffkitsune/diffkitsune.db</code>. They stay there until you run <code>diffkitsune prune</code>.</p></div>
         <div class="faq__item"><h3>Does DiffKitsune catch every secret?</h3><p>No. It knows nine key names and the shapes of common tokens. Add more with <code>DIFFKITSUNE_REDACT_KEYS</code>.</p></div>
         <div class="faq__item"><h3>What does DiffKitsune cost?</h3><p>Nothing. It is open source under the MIT License.</p></div>
