@@ -517,6 +517,7 @@ The MCP server exposes exactly four read-only tools:
 
 - Requires `session_a` and `session_b`; accepts an optional `path` filter and `ignore` list, as `diff_session` does.
 - Computes the same comparison as `diffkitsune compare` and is bounded like `diff_session`: differences are dropped from the last pairs until the response fits in 256 KiB, with `truncated` and `omitted` set. If it is still too large, `a_value` and `b_value` of the first divergence are replaced by `null` with `values_omitted: true`, and then entries are dropped from the end of the lists.
+- At most the first 10,000 events of each session are compared. When a session has more, `truncated` is `true`, `a_omitted_events` and `b_omitted_events` say how many events of each were not read, and the status covers only the events that were. Steps without a partner are then not listed for the other session, because their partner may be among the unread events.
 
 ### `show_session`
 

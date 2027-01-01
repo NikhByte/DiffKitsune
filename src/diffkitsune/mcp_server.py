@@ -191,11 +191,24 @@ def diff_session_tool(
     return result
 
 
+def _first_events(db_path: Path, session_id: str) -> tuple[list[dict[str, Any]], int]:
+    """A session's events up to the row limit, and how many lie beyond it."""
+    events = storage.read_session_events(db_path, session_id, limit=MAX_SESSION_EVENTS + 1, read_only=True)
+    if len(events) <= MAX_SESSION_EVENTS:
+        return events, 0
+    total = storage.count_session_events(db_path, session_id, read_only=True)
+    return events[:MAX_SESSION_EVENTS], total - MAX_SESSION_EVENTS
+
+
 def compare_sessions_tool(
     db_path: Path, session_a: str, session_b: str, path: str | None = None,
     max_differences: int = DEFAULT_MAX_DIFFERENCES, ignore: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Step-by-step comparison of two runs, bounded like diff_session."""
+    """Step-by-step comparison of two runs, bounded like diff_session.
+
+    When a run is longer than the row limit, only its first events are compared
+    and the result says how many were not read.
+    """
     from diffkitsune.compare import compare_sessions
 
     rejected = _check_filters(path, ignore)
@@ -205,13 +218,19 @@ def compare_sessions_tool(
     if not db_path.exists():
         return compare_sessions(session_a, [], session_b, [])
     try:
-        a_events, b_events = (
-            storage.read_session_events(db_path, sid, limit=MAX_SESSION_EVENTS, read_only=True)
-            for sid in (session_a, session_b)
-        )
+        a_events, a_unread = _first_events(db_path, session_a)
+        b_events, b_unread = _first_events(db_path, session_b)
     except sqlite3.Error:
         return _unavailable()
     result = compare_sessions(session_a, a_events, session_b, b_events, path, max_differences, ignore)
+    if (a_unread or b_unread) and result["status"] != "not_found":
+        result.update(truncated=True, a_omitted_events=a_unread, b_omitted_events=b_unread)
+        # A step's partner may be among the other run's unread events, so it
+        # cannot be called missing there.
+        if a_unread:
+            result["only_in_b"] = []
+        if b_unread:
+            result["only_in_a"] = []
     return _fit_compare(result)
 
 

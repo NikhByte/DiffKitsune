@@ -160,3 +160,33 @@ def test_mcp_compare_keeps_the_cap_when_only_the_step_lists_are_large(db: Path) 
     assert mcp_server._size(result) <= mcp_server.MAX_RESPONSE_BYTES
     assert result["status"] == "same" and result["truncated"] is True
     assert len(result["only_in_a"]) > 1_000
+
+
+def test_mcp_compare_says_how_many_events_it_did_not_read(db: Path, monkeypatch) -> None:
+    for session_id, steps in (("run_a", ["x", "y", "late"]), ("run_b", ["late", "x", "y"])):
+        storage.insert_events(db, [{**ev(seq, step, {"n": 1}), "session_id": session_id}
+                                   for seq, step in enumerate(steps)])
+    full = mcp_server.compare_sessions_tool(db, "run_a", "run_b")
+    assert full["truncated"] is False and "a_omitted_events" not in full
+
+    monkeypatch.setattr(mcp_server, "MAX_SESSION_EVENTS", 2)
+    result = mcp_server.compare_sessions_tool(db, "run_a", "run_b")
+
+    assert result["truncated"] is True
+    assert (result["a_omitted_events"], result["b_omitted_events"]) == (1, 1)
+    assert [pair["step"] for pair in result["pairs"]] == ["x"]
+    # "late" and "y" do have partners, just past the limit, so neither is "only in" one run.
+    assert result["only_in_a"] == [] and result["only_in_b"] == []
+
+
+def test_mcp_compare_keeps_unpaired_steps_when_the_other_run_was_read_whole(db: Path, monkeypatch) -> None:
+    for session_id, steps in (("run_a", ["x", "extra", "y"]), ("run_b", ["x", "gone"])):
+        storage.insert_events(db, [{**ev(seq, step, {}), "session_id": session_id}
+                                   for seq, step in enumerate(steps)])
+    monkeypatch.setattr(mcp_server, "MAX_SESSION_EVENTS", 2)
+
+    result = mcp_server.compare_sessions_tool(db, "run_a", "run_b")
+
+    assert (result["a_omitted_events"], result["b_omitted_events"]) == (1, 0)
+    assert result["only_in_a"] == [{"seq": 1, "step": "extra"}]
+    assert result["only_in_b"] == []

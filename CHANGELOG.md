@@ -40,6 +40,9 @@ All notable changes to DiffKitsune are listed here. Versions follow
 
 - The MCP `compare_sessions` response stays under 256 KiB when the first
   divergence alone is larger: its values are left out with `values_omitted`.
+- The MCP `compare_sessions` tool says when a session has more than the 10,000
+  events it reads (`truncated`, `a_omitted_events`, `b_omitted_events`), and no
+  longer reports steps as missing when their partner was not read.
 - A failing pytest test prints a command with `--db` when its snapshots are not
   in the default database.
 - `diffkitsune diff` no longer fails on a stream that cannot encode a stored
