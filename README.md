@@ -57,16 +57,45 @@ diffkitsune diff SESSION_ID
 ```
 
 ```text
-checkout  sess_9aafd54a2adc4dd9a371d32bebc9196e
-3 events · 1 step changed · 3 changes · no gaps
+╭─ DIFFKITSUNE REPORT ───────────────────────────────────────────────────────────────╮
+│ checkout  sess_2a8538a7637d40a894153c9ad4b33d44                                    │
+│ 3 events · 1 step changed · 3 changes · no gaps                                    │
+│ Run health: [████████░░] 77% Check  (-15 null drop, -8 removed)                    │
+╰────────────────────────────────────────────────────────────────────────────────────╯
 
-▶ First mutation  seq 1 → 2  billing_failed  examples/checkout/billing.py:18
-    ~ /user/role      "admin" → null  (type changed)
+╭─ ▶ First mutation  seq 1 → 2  billing_failed  examples/checkout/billing.py:18 ─────╮
+│     ~ /user/role      "admin" → null  (type changed)                               │
+╰────────────────────────────────────────────────────────────────────────────────────╯
 
-1 → 2  billing_failed  examples/checkout/billing.py:18
-    ~ /user/role      "admin" → null  (type changed)
-    − /user/plan      "pro"
-    + /user/discount  0
+╭─ THINGS TO WORRY ABOUT ────────────────────────────────────────────────────────────╮
+│ [HIGH] /user/role turned null at billing_failed (examples/checkout/billing.py:18), │
+│        was "admin"                                                                 │
+│ [WARN] /user/plan removed at billing_failed (examples/checkout/billing.py:18)      │
+│                                                                                    │
+│ What to check / fix:                                                               │
+│   ▶ Inspect examples/checkout/billing.py:18 around step 'billing_failed' where     │
+│     /user/role became null.                                                        │
+│   ▶ Confirm /user/plan removal at step 'billing_failed'                            │
+│     (examples/checkout/billing.py:18) is intentional.                              │
+╰────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ CHANGES BY STEP ──────────────────────────────────────────────────────────────────╮
+│ 1 → 2  billing_failed  examples/checkout/billing.py:18                             │
+│     ~ /user/role      "admin" → null  (type changed)                               │
+│     − /user/plan      "pro"                                                        │
+│     + /user/discount  0                                                            │
+╰────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─ SHARE WITH CODING AGENT ──────────────────────────────────────────────────────────╮
+│ Paste into your coding agent:                                                      │
+│ Inspect DiffKitsune session sess_2a8538a7637d40a894153c9ad4b33d44. Use DiffKitsune │
+│ MCP (diff_session / show_session), or if MCP is unavailable run: `diffkitsune diff │
+│ sess_2a8538a7637d40a894153c9ad4b33d44 --json`. First change: /user/role at         │
+│ 'billing_failed' (examples/checkout/billing.py:18). Explain if expected or a bug,  │
+│ and propose the minimal fix.                                                       │
+│                                                                                    │
+│ Full raw values: diffkitsune diff sess_2a8538a7637d40a894153c9ad4b33d44 --verbose  │
+╰────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
 A three-file example that produces exactly this lives in
@@ -139,7 +168,8 @@ def test_checkout(diffkitsune_trace):
   diffkitsune diff sess_…
 ```
 
-The fixture saves without a server. Point it at one with `--diffkitsune-url` or the `diffkitsune_url`
+With `DIFFKITSUNE_DB` set, the command includes `--db` and the path, so it works
+in any shell. The fixture saves without a server. Point it at one with `--diffkitsune-url` or the `diffkitsune_url`
 ini option. Tests that do not use the fixture are not affected.
 
 ![pytest in a terminal: a failing shipping test, followed by the diffkitsune diff command for its four snapshots](https://github.com/NikhByte/DiffKitsune/raw/main/docs/media/terminal-pytest.png)
@@ -198,9 +228,12 @@ trace.capture("order_placed", Order("ord_1001", datetime.now()))
 
 ## Reading a Diff
 
-`diffkitsune diff SESSION_ID` prints a summary line, the first mutation, and
-each step that changed with only the fields that changed (`~` changed, `+`
-added, `−` removed). Arrays show just the items that changed, such as
+`diffkitsune diff SESSION_ID` prints a summary with a run-health score, the
+first mutation, what looks worrying, each step that changed with only the
+fields that changed (`~` changed, `+` added, `−` removed), and a prompt to
+paste into a coding agent. The score and the concerns follow fixed rules: a
+sequence gap, a value that turned `null` in a field that never was `null`
+before, a changed type, a removed field. Arrays show just the items that changed, such as
 `/board/4 " " → "X"`; an item inserted into a list shows as one `+` line
 rather than shifting every later index. Add `--verbose` for every difference with full before
 and after values. Colour is used in a terminal unless `NO_COLOR` is set.

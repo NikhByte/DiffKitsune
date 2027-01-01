@@ -161,7 +161,7 @@ These contracts define DiffKitsune 1.1. Every rule here is covered by the test s
 
 - Installing DiffKitsune registers a pytest plugin. It changes nothing for tests that do not use its fixture.
 - The `diffkitsune_trace` fixture gives each test its own `Trace`, named after the test's node ID. A node ID over 100 characters keeps its last 99, after a leading `…`.
-- When a test that used the fixture fails in its call phase and at least one of its captures was stored (or was a duplicate), the failure report gains a `diffkitsune` section with the number of snapshots and the `diffkitsune diff SESSION_ID` command for that session.
+- When a test that used the fixture fails in its call phase and at least one of its captures was stored (or was a duplicate), the failure report gains a `diffkitsune` section with the number of snapshots and the `diffkitsune diff SESSION_ID` command for that session. When the fixture saved directly to a database other than the default one, the command includes `--db` with its absolute path.
 - The server URL comes from `--diffkitsune-url`, then the `diffkitsune_url` ini option, and the URL rules of `Trace` apply. With neither, the fixture saves directly.
 
 ### Off Switch
@@ -305,7 +305,7 @@ Stored value:
 - Database migrations must be explicit and testable.
 - The schema version is stored in SQLite's `user_version`; this release writes version 2, which added `source_line`. Starting the server, importing, or the first direct save upgrades a version 1 database, or one with no recorded version (made before 1.0, with the same schema as version 1), in one transaction: it is either upgraded completely or left as it was, and its events are kept with no line. The upgrade is one way; DiffKitsune 1.0 refuses to write to an upgraded database. Commands that only read never upgrade, and read a version 1 database as it is. A database with a higher version than DiffKitsune understands is refused with a one-line error and exit code 1, and is not changed.
 - The schema is defined by the numbered files in `src/diffkitsune/migrations`, applied in order, shipped inside the package, and contains only the `events` table.
-- Each storage operation owns its SQLite connection; request threads never share one unsafe default connection. A program that saves directly also keeps one unused connection open, so SQLite does not read the whole WAL again for every save; it is closed when the program forks or ends.
+- Each storage operation owns its SQLite connection; request threads never share one unsafe default connection. A program that saves directly also keeps one unused connection open per database, for the 8 databases it used last, so SQLite does not read the whole WAL again for every save; they are closed when the program forks or ends.
 - Automatic retention is unsupported; data is deleted only by `diffkitsune prune` (see Prune Contract).
 
 ## HTTP Ingestion Contract
@@ -405,6 +405,9 @@ The CLI contains these process and query commands, plus `diffkitsune --version`:
 - Unknown session IDs return a clear `not_found` result and a non-zero exit code.
 - Invalid arguments return a non-zero exit code.
 - Human-readable output is the default: a one-line summary, the first mutation, then each changed step with only the fields (and array items) that changed.
+- Around these, the default output of `diff` adds a run-health score, concerns, and a prompt to paste into a coding agent. All of it is computed by fixed rules from the stored events; nothing is guessed or sent. A field that becomes `null` is a concern only if it held no `null` in an earlier event of the session. Every sequence gap is listed.
+- That output is drawn in boxes as wide as the terminal (40 to 120 columns), or 86 columns when it is not a terminal. The title line of the first mutation names its step and file. Long values are cut and end in `…`; paths are always complete. Control characters are shown escaped, and a stream that cannot encode the drawing characters gets ASCII ones.
+- The commands it prints include `--db` with the path when `DIFFKITSUNE_DB` names a database other than the default. With `--db` they say `DB_FILE` instead of the path, so a session prints the same diff from every file given with `--db`.
 - `diffkitsune diff SESSION_ID --verbose` lists every difference with complete before and after values.
 - `--json` on `diff` and `compare` prints the result object as indented JSON instead: the same object the MCP `diff_session` and `compare_sessions` tools return, without their response-size bound. A `not_found` result is printed the same way and exits with code 1.
 - `diffkitsune show SESSION_ID` lists each stored event's `seq`, step, creation time, and source file and line. With `SEQ` it prints one header line and then that event's stored payload as indented JSON with sorted keys; `--path` prints only the value at an exact JSON Pointer (no `*`). An unknown session, `seq` or pointer is `not_found` with exit code 1. The database is opened read-only.
@@ -513,7 +516,7 @@ The MCP server exposes exactly four read-only tools:
 ### `compare_sessions`
 
 - Requires `session_a` and `session_b`; accepts an optional `path` filter and `ignore` list, as `diff_session` does.
-- Computes the same comparison as `diffkitsune compare` and is bounded like `diff_session`: differences are dropped from the last pairs until the response fits in 256 KiB, with `truncated` and `omitted` set.
+- Computes the same comparison as `diffkitsune compare` and is bounded like `diff_session`: differences are dropped from the last pairs until the response fits in 256 KiB, with `truncated` and `omitted` set. If it is still too large, `a_value` and `b_value` of the first divergence are replaced by `null` with `values_omitted: true`, and then entries are dropped from the end of the lists.
 
 ### `show_session`
 

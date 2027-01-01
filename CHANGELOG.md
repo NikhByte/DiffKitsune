@@ -13,7 +13,10 @@ All notable changes to DiffKitsune are listed here. Versions follow
 - Every snapshot records the line it was taken at, and `diff`, `compare`,
   `show` and the HTML pages print it as `billing.py:42`. JSON and MCP results
   gain `source_line` next to `source_file`. A moved line is never a change.
-
+- `diffkitsune diff` draws its output in boxes that follow the terminal's width
+  and adds a run-health score, concerns (gaps, values that turned `null`,
+  changed types, removed fields) and a prompt to paste into a coding agent.
+  Long values are cut; `--verbose` still prints them whole.
 - `DIFFKITSUNE_DISABLED=1` turns recording off without changing your code, and
   `diffkitsune doctor` shows whether it is set.
 
@@ -32,6 +35,15 @@ All notable changes to DiffKitsune are listed here. Versions follow
   `up` and `import` refuse it.
 - `diffkitsune export` writes format version 2, which carries `source_line`.
   `import` reads versions 1 and 2; 1.0 refuses version 2 with a clear error.
+
+### Fixed
+
+- The MCP `compare_sessions` response stays under 256 KiB when the first
+  divergence alone is larger: its values are left out with `values_omitted`.
+- A failing pytest test prints a command with `--db` when its snapshots are not
+  in the default database.
+- `diffkitsune diff` no longer fails on a stream that cannot encode a stored
+  value, and short output into a closed pipe exits quietly.
 
 ## 1.0.0 - 2026-12-31
 
