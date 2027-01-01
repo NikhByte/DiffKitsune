@@ -12,6 +12,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from conftest import box
 
 from diffkitsune import cli, storage
 
@@ -44,20 +45,23 @@ def test_diff_compact_layout(db: Path) -> None:
     code, output = run("--db", str(db), "diff", "sess_acceptance_001")
 
     assert code == 0
-    lines = output.splitlines()
-    assert lines[0] == "checkout  sess_acceptance_001"
-    assert lines[1] == "3 events \u00b7 1 step changed \u00b7 3 changes \u00b7 no gaps"
-    first = output.index("First mutation")
-    assert "seq 1 \u2192 2  billing_failed  file_c.py" in output[first:]
-    assert lines[4] == '    ~ /user/role      "admin" \u2192 null  (type changed)'
-    step = lines.index("1 \u2192 2  billing_failed  file_c.py")
-    assert lines[step + 1:step + 4] == [
+    header = box(output, "DIFFKITSUNE REPORT")
+    assert header[0] == "checkout  sess_acceptance_001"
+    assert header[1] == "3 events \u00b7 1 step changed \u00b7 3 changes \u00b7 no gaps"
+    assert output.index("First mutation") < output.index("CHANGES BY STEP")
+    [title] = [line for line in output.splitlines() if "First mutation" in line]
+    assert "First mutation  seq 1 \u2192 2  billing_failed  file_c.py " in title
+    assert box(output, "First mutation") == [
+        '    ~ /user/role      "admin" \u2192 null  (type changed)'
+    ]
+    assert box(output, "CHANGES BY STEP") == [
+        "1 \u2192 2  billing_failed  file_c.py",
         '    ~ /user/role      "admin" \u2192 null  (type changed)',
         '    \u2212 /user/plan      "pro"',
         "    + /user/discount  0",
     ]
     assert "\033[" not in output
-    assert output.rstrip().endswith("diffkitsune diff sess_acceptance_001 --verbose")
+    assert box(output, "SHARE WITH CODING AGENT")[-1].endswith("diff sess_acceptance_001 --verbose")
 
 
 def test_diff_shows_only_changed_array_items(db: Path) -> None:

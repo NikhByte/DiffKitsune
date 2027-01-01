@@ -3,6 +3,7 @@ import io
 from pathlib import Path
 
 import pytest
+from conftest import box
 from test_mcp import call_over_stdio
 
 from diffkitsune import cli, mcp_server, storage
@@ -113,8 +114,10 @@ def test_cli_diff_and_compare(db: Path, monkeypatch) -> None:
     monkeypatch.setenv("NO_COLOR", "1")
     code, output = run("--db", str(db), "diff", "run_a", "--ignore", "/at")
     assert code == 0
-    assert "ignoring /at" in output.splitlines()[1]
-    assert "/at" not in "\n".join(output.splitlines()[2:])
+    assert box(output, "DIFFKITSUNE REPORT")[1].endswith("ignoring /at")
+    for title in ("First mutation", "THINGS TO WORRY ABOUT", "CHANGES BY STEP"):
+        assert "/at" not in "\n".join(box(output, title))
+    assert "--ignore /at --json" in " ".join(box(output, "SHARE WITH CODING AGENT"))
     code, output = run("--db", str(db), "diff", "run_a", "--verbose", "--ignore", "/at", "--ignore", "/total")
     assert output.splitlines()[1] == "ignoring /at, /total"
     assert "no_changes" in output

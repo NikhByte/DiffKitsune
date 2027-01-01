@@ -149,7 +149,7 @@ def test_ascii_terminal_gets_plain_symbols(db: Path) -> None:
     assert code == 0
     assert "> First mutation  seq 0 -> 1" in text
     assert "1 event" not in text and "2 events | 1 step changed" in text
-    assert "    - /b  1" in text
+    assert "    - /b  1" in text and "+- > First mutation" in text
 
 
 def test_shrinking_array_lists_the_removed_items(db: Path) -> None:

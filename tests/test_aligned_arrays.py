@@ -2,6 +2,8 @@ import io
 import time
 from pathlib import Path
 
+from conftest import unboxed
+
 from diffkitsune import cli, storage
 from diffkitsune.diff import CHANGED, MAX_ARRAY_DEPTH, expand_arrays
 
@@ -61,7 +63,7 @@ def test_cli_shows_a_set_that_gains_one_tag_as_one_addition(tmp_path: Path) -> N
 
     cli.main(["--db", str(db), "diff", "sess_t"], out=out)
 
-    lines = [line.strip() for line in out.getvalue().splitlines()]
+    lines = [line.strip() for line in unboxed(out.getvalue())]
     assert '+ /tags/1  "signup"' in lines
     assert not any(line.startswith("~ /tags") for line in lines)
 

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+from conftest import box
 from test_server import LiveServer
 
 from diffkitsune import Trace, cli, mcp_server, storage, validation
@@ -157,7 +158,10 @@ def test_a_moved_line_is_a_duplicate_and_the_stored_line_stays(db: Path) -> None
 
 def test_the_cli_and_the_page_show_file_and_line(db: Path, tmp_path: Path) -> None:
     diff = run(db, "diff", "a")
-    assert diff.count("app.py:42") == 2  # the first mutation, then the step
+    for title in ("CHANGES BY STEP", "SHARE WITH CODING AGENT"):
+        assert "app.py:42" in "\n".join(box(diff, title))
+    [title] = [line for line in diff.splitlines() if "First mutation" in line]
+    assert "app.py:42" in title
     assert run(db, "diff", "a", "--verbose").count("app.py:42") == 2
     assert "app.py:10\n" in run(db, "show", "a")
     assert "app.py:42" in run(db, "show", "a", "1")

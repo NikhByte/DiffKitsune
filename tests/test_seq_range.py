@@ -2,6 +2,7 @@ import io
 from pathlib import Path
 
 import pytest
+from conftest import box
 
 from diffkitsune import cli, mcp_server, storage
 from diffkitsune.diff import diff_session
@@ -74,7 +75,7 @@ def test_cli_diff_range(db: Path) -> None:
     code, output = run("--db", str(db), "diff", "sess_r", "--from-seq", "6", "--to-seq", "8")
 
     assert code == 0
-    assert "seq 6–8" in output.splitlines()[1]
+    assert box(output, "DIFFKITSUNE REPORT")[1].endswith("seq 6–8")
     assert "seq 6 → 7" in output and "2 → 3" not in output
 
 

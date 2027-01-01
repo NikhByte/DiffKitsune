@@ -315,6 +315,12 @@ class _Style:
             self.arrow, self.dot, self.mark, self.minus = "\u2192", "\u00b7", "\u25b6", "\u2212"
         except (LookupError, UnicodeEncodeError):
             self.arrow, self.dot, self.mark, self.minus = "->", "|", ">", "-"
+        try:  # what the boxed report draws with
+            "\u256d\u256e\u2570\u256f\u2500\u2502\u2588\u2591\u2713\u2026\u2013".encode(encoding)
+            self.unicode = True
+        except (LookupError, UnicodeEncodeError):
+            self.unicode = False
+        self.encoding = encoding
 
     def __call__(self, text: str, *names: str) -> str:
         if not self.enabled or not names:
@@ -493,65 +499,37 @@ def _print_compare(result: dict[str, Any], name_a: str, name_b: str, out: TextIO
                   file=out)
 
 
-def _print_diff(result: dict[str, Any], session_name: str | None, event_count: int,
-                out: TextIO) -> None:
+def _db_hint(args: argparse.Namespace, db_path) -> str | None:
+    """What printed commands pass to --db, or None when they need no --db.
+
+    DIFFKITSUNE_DB may not be set in the shell a command is pasted into, so its
+    path is spelled out. A --db path is not repeated: the same session must
+    print the same diff from every file it is stored in.
+    """
+    from diffkitsune.report import DB_PLACEHOLDER
+
+    return DB_PLACEHOLDER if args.db else storage.custom_db_path(db_path)
+
+
+def _print_diff(result: dict[str, Any], events: list[dict[str, Any]], out: TextIO,
+                db_hint: str | None = None) -> None:
+    from diffkitsune.report import box_width, render_diff_report
+
     style = _Style(out)
     session_id = result["session_id"]
     status = result["status"]
     if status == "not_found":
         print(f"not_found: no session with id {session_id}", file=out)
         return
-    print(f"{style(session_name or '(unnamed)', 'bold')}  {style(session_id, 'dim')}", file=out)
+    session_name = events[0]["session_name"]
     if status == "insufficient_data":
+        print(f"{style(session_name, 'bold')}  {style(session_id, 'dim')}", file=out)
         print("insufficient_data: a diff needs at least two stored events", file=out)
         return
-    gaps = result.get("gaps", [])
-    gap_text = _count(len(gaps), "gap") if gaps else "no gaps"
-    only = f" {style.dot} only {result['path_filter']}" if "path_filter" in result else ""
-    ignoring = f" {style.dot} {_ignored(result)}" if result.get("ignored") else ""
-    if "seq_range" in result:
-        ignoring += f" {style.dot} {_range_text(result)}"
-    if status == "no_changes":
-        what = (f"nothing changed under {result['path_filter']}" if only
-                else "every step has the same payload")
-        print(style(f"{_count(event_count, 'event')} {style.dot} no_changes: {what} "
-                    f"{style.dot} {gap_text}{ignoring}", "dim"), file=out)
-    else:
-        groups = _changes(result["differences"])
-        total = sum(len(changes) for changes in groups.values())
-        print(style(f"{_count(event_count, 'event')} {style.dot} "
-                    f"{_count(len(groups), 'step')} changed {style.dot} "
-                    f"{_count(total, 'change')} {style.dot} {gap_text}{only}{ignoring}", "dim"), file=out)
-        width = max(len(change["path"]) for changes in groups.values() for change in changes)
-        width = min(width, 40)
-        first = _expand(result)
-        first.sort(key=lambda change: (FIRST_MUTATION_RANK[change["kind"]], change["path"]))
-        print("", file=out)
-        seqs = f"seq {result['from_seq']} {style.arrow} {result['to_seq']}"
-        print(f"{style(style.mark + ' First mutation', 'yellow', 'bold')}  "
-              f"{style(seqs, 'dim')}  "
-              f"{style(result['step'], 'bold')}  "
-              f"{style(_place(result), 'dim')}", file=out)
-        print("    " + _change_line(first[0], width, style), file=out)
-        print("", file=out)
-        seq_width = max(len(f"{key[0]} {style.arrow} {key[1]}") for key in groups)
-        step_width = max(len(key[2]) for key in groups)
-        for (from_seq, to_seq, step, place), changes in groups.items():
-            seqs = f"{from_seq} {style.arrow} {to_seq}".rjust(seq_width)
-            print(f"{style(seqs, 'dim')}  {style(step.ljust(step_width), 'bold')}  "
-                  f"{style(place, 'dim')}", file=out)
-            for change in changes:
-                print("    " + _change_line(change, width, style), file=out)
-        if result["truncated"]:
-            print(style(f"... truncated: {result['omitted']} more differences not shown", "dim"),
-                  file=out)
-    for gap in gaps:
-        print(style(f"gap: no events between seq {gap['after_seq']} and {gap['before_seq']}",
-                    "yellow"), file=out)
-    if status != "no_changes":
-        print("", file=out)
-        print(style(f"full before/after values: diffkitsune diff {session_id} --verbose", "dim"),
-              file=out)
+    groups = _changes(result.get("differences", []))
+    for line in render_diff_report(result, session_name, len(events), groups, style, box_width(out),
+                                   db_hint, events):
+        print(line, file=out)
 
 
 # Full listing (--verbose)
@@ -763,7 +741,10 @@ def _doctor(args: argparse.Namespace, db_path, out: TextIO) -> int:
 
 def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
     try:
-        return _run(argv, out)
+        code = _run(argv, out)
+        # Short output is still in the buffer here; write it while a closed pipe can be handled.
+        (sys.stdout if out is None else out).flush()
+        return code
     except BrokenPipeError:
         # The reader went away, as with `diffkitsune diff ... | head`. Point
         # stdout at /dev/null so the interpreter's final flush stays quiet.
@@ -858,7 +839,7 @@ def _run(argv: list[str] | None, out: TextIO | None) -> int:
         elif args.verbose:
             _print_diff_verbose(result, session_name, out)
         else:
-            _print_diff(result, session_name, len(events), out)
+            _print_diff(result, events, out, _db_hint(args, db_path))
         return EXIT_NOT_FOUND if result["status"] == "not_found" else EXIT_OK
     except sqlite3.Error as error:
         print(f"error: could not read the database: {type(error).__name__}", file=sys.stderr)

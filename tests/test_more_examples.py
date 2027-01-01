@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from conftest import box
 from test_server import LiveServer
 
 from diffkitsune import Trace, cli, storage
@@ -47,7 +48,7 @@ def test_etl_example_points_at_the_amount_parser(load, server) -> None:
     assert (result["step"], result["path"]) == ("normalised", "/rows")
     assert result["source_file"].endswith("normalise.py")
     code, output = run_cli("--db", str(server.db), "diff", session_id)
-    first = output[output.index("First mutation"):].splitlines()[1]
+    [first] = box(output, "First mutation")
     assert first.split() == ["~", "/rows/0/amount", '"1,200.50"', "\u2192", "200.5", "(type", "changed)"]
 
 

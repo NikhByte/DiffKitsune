@@ -2,6 +2,7 @@ import io
 from pathlib import Path
 
 import pytest
+from conftest import box
 
 from diffkitsune import cli, mcp_server, storage
 from diffkitsune.diff import diff_session, path_matches
@@ -101,7 +102,7 @@ def test_cli_diff_path_shows_only_matching_changes(db: Path) -> None:
     code, output = run("--db", str(db), "diff", "sess_etl", "--path", "/rows/*/amount")
 
     assert code == 0
-    assert "only /rows/*/amount" in output.splitlines()[1]
+    assert "only /rows/*/amount" in box(output, "DIFFKITSUNE REPORT")[1]
     assert "/rows/0/amount" in output and "/rows/1/amount" in output
     assert "customer" not in output and "/total" not in output
 
