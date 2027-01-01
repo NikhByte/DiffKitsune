@@ -2,7 +2,7 @@ name: test
 
 on:
   push:
-    branches: [main, develop, "feature/**"]
+    branches: [main, develop, "feature/**", "pr/**"]
   pull_request:
   workflow_call:
 
