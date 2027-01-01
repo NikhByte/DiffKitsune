@@ -4,6 +4,7 @@ Installed with DiffKitsune and loaded by pytest automatically. It does
 nothing until a test asks for the diffkitsune_trace fixture.
 """
 
+import shlex
 from typing import Any
 
 import pytest
@@ -48,12 +49,18 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo) -> pytes
     report = yield
     trace = item.stash.get(_TRACE_KEY, None)
     if trace is not None and report.failed and report.when == "call" and trace._recorded:
+        from diffkitsune.storage import custom_db_path
+
         snapshots = "snapshot" if trace._recorded == 1 else "snapshots"
+        # Where the Trace saved, whatever the test did to the environment since.
+        # A server keeps its own database, whose path is not known here.
+        db_path = custom_db_path(trace._db_path) if trace._db_path else None
+        db_flag = f" --db {shlex.quote(db_path)}" if db_path else ""
         report.sections.append(
             (
                 "diffkitsune",
                 f"{trace._recorded} {snapshots} recorded. See what changed:\n"
-                f"  diffkitsune diff {trace.session_id}\n",
+                f"  diffkitsune{db_flag} diff {trace.session_id}\n",
             )
         )
     return report

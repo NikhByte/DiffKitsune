@@ -1,9 +1,11 @@
+import io
+import shlex
 from pathlib import Path
 
 import pytest
 from test_server import LiveServer
 
-from diffkitsune import storage
+from diffkitsune import cli, storage
 
 pytest_plugins = ["pytester"]
 
@@ -25,8 +27,13 @@ def server(tmp_path: Path):
 
 
 def _session_line(output: str) -> str:
-    [line] = [line for line in output.splitlines() if line.strip().startswith("diffkitsune diff sess_")]
-    return line.split()[-1]
+    return _command(output)[-1]
+
+
+def _command(output: str) -> list[str]:
+    [line] = [line for line in output.splitlines()
+              if line.startswith("  diffkitsune ") and " diff sess_" in line]
+    return shlex.split(line)
 
 
 def test_failing_test_prints_the_diff_command(pytester: pytest.Pytester, server) -> None:
@@ -38,6 +45,7 @@ def test_failing_test_prints_the_diff_command(pytester: pytest.Pytester, server)
     events = storage.read_session_events(server.db, session_id)
     assert [e["step"] for e in events] == ["cart", "discounted"]
     names = {e["session_name"] for e in events}
+    assert _command(result.stdout.str())[1] == "diff"  # the server's database is not known here
     assert names == {"test_failing_test_prints_the_diff_command.py::test_checkout"}
 
 
@@ -116,6 +124,28 @@ def test_without_a_url_the_fixture_saves_directly(pytester: pytest.Pytester, pri
     result.stdout.fnmatch_lines(["2 snapshots recorded. See what changed:"])
     events = storage.read_session_events(private_database, _session_line(result.stdout.str()))
     assert [e["source_line"] for e in events] == [3, 4]
+
+
+def test_the_command_names_a_custom_database(pytester: pytest.Pytester, monkeypatch) -> None:
+    db = pytester.path / "my data" / "runs.db"
+    monkeypatch.setenv("DIFFKITSUNE_DB", "my data/runs.db")  # relative, and it needs quoting
+    pytester.makepyfile(FAILING_TEST)
+    result = pytester.runpytest_subprocess()
+    command = _command(result.stdout.str())
+    assert command[:4] == ["diffkitsune", "--db", str(db), "diff"]
+    monkeypatch.delenv("DIFFKITSUNE_DB")  # as in another shell
+    out = io.StringIO()
+    assert cli.main(command[1:], out=out) == 0
+    assert "/total  100 → 50" in out.getvalue()
+
+
+def test_the_command_is_short_for_the_default_database(pytester: pytest.Pytester, monkeypatch) -> None:
+    monkeypatch.delenv("DIFFKITSUNE_DB")
+    monkeypatch.setenv("HOME", str(pytester.path))
+    pytester.makepyfile(FAILING_TEST)
+    result = pytester.runpytest_subprocess()
+    assert _command(result.stdout.str())[:2] == ["diffkitsune", "diff"]
+    assert (pytester.path / ".diffkitsune" / "diffkitsune.db").exists()
 
 
 def test_the_off_switch_records_nothing(
