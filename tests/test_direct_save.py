@@ -500,5 +500,44 @@ def test_no_connection_is_carried_into_a_forked_process(db: Path) -> None:
     assert not storage._held
 
 
+def test_idle_connections_are_bounded_and_the_oldest_is_closed(tmp_path: Path) -> None:
+    storage._let_go()
+    paths = [tmp_path / f"{number}.db" for number in range(storage.MAX_HELD + 4)]
+    event = {"session_id": "s", "session_name": "n", "seq": 0, "step": "a", "payload": {}}
+
+    def save(path: Path) -> None:
+        assert storage.insert_event_direct(path, event, frozenset(), 5)["status"] in ("stored", "duplicate")
+
+    for path in paths[:storage.MAX_HELD]:
+        save(path)
+    oldest, second = (storage._held[str(path)][1] for path in paths[:2])
+    save(paths[0])  # used again, so the second is now the oldest
+    assert storage._held[str(paths[0])][1] is oldest
+    save(paths[storage.MAX_HELD])
+    assert str(paths[1]) not in storage._held
+    with pytest.raises(sqlite3.ProgrammingError):
+        second.execute("SELECT 1")
+    for path in paths:
+        save(path)
+    assert list(storage._held) == [str(path) for path in paths[-storage.MAX_HELD:]]
+    open_files = {os.path.realpath(f"/proc/self/fd/{fd}") for fd in os.listdir("/proc/self/fd")}
+    assert not any(name.startswith(str(path)) for path in paths[:4] for name in open_files)
+    storage._let_go()
+
+
+def test_a_database_that_cannot_be_examined_is_not_held(tmp_path: Path) -> None:
+    storage._hold_open(tmp_path / "missing.db")
+    assert str(tmp_path / "missing.db") not in storage._held
+    assert not (tmp_path / "missing.db").exists()
+
+
+def test_storage_loads_where_processes_cannot_fork() -> None:
+    # The standard library is loaded first, because parts of it expect the function too.
+    code = ("import os, diffkitsune.scrub, importlib.resources, logging, sqlite3, threading\n"
+            "del os.register_at_fork\nimport diffkitsune.storage as s; print(s.MAX_HELD)")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert (done.stdout, done.stderr) == ("8\n", "")
+
+
 def test_unexpected_errors_name_only_their_type() -> None:
     assert sdk._describe(ValueError("hunter2"), 1) == ("client_error", "ValueError")

@@ -67,6 +67,15 @@ def resolve_db_path(
     return path
 
 
+def custom_db_path(path: str | Path) -> str | None:
+    """The absolute path when it is not the default database, else None.
+
+    Commands printed for the user add it as --db, so they work in any shell.
+    """
+    path = os.path.abspath(path)
+    return None if path == os.path.abspath(os.path.expanduser(DEFAULT_DB_PATH)) else path
+
+
 def _create_private(path: str | Path) -> None:
     """Create a missing database file that only its owner can read or write.
 
@@ -250,6 +259,9 @@ def is_busy(error: BaseException) -> bool:
 # One idle connection per database this program saves to directly. While it is
 # open, SQLite keeps its index of the WAL. Without it every save would be the
 # first connection, read the whole WAL again, and never let it start over.
+# Ordered from least to most recently used, and never more than MAX_HELD, so a
+# program that saves to many databases does not run out of file descriptors.
+MAX_HELD = 8
 _held: dict[str, tuple[tuple[int, int], sqlite3.Connection]] = {}
 _held_lock = threading.Lock()
 _exiting = False
@@ -257,15 +269,22 @@ WAL_LIMIT_BYTES = 4_194_304  # about where SQLite empties the WAL by itself
 
 
 def _hold_open(path: str | Path) -> None:
-    """Keep one unused connection to the database open until the program ends.
+    """Keep one unused connection to the database open until the program ends,
+    or until MAX_HELD other databases have been used since.
 
     Only saves after this one get faster from it, so failing is no problem.
     """
     key = str(path)
-    info = os.stat(path)
+    try:
+        info = os.stat(path)
+    except OSError:
+        return  # deleted or out of reach; the save itself reports what matters
     identity = (info.st_dev, info.st_ino)
     with _held_lock:
-        if _exiting or (key in _held and _held[key][0] == identity):
+        if _exiting:
+            return
+        if key in _held and _held[key][0] == identity:
+            _held[key] = _held.pop(key)  # now the most recently used
             return
         if key in _held:  # the file was deleted or replaced
             _held.pop(key)[1].close()
@@ -279,6 +298,8 @@ def _hold_open(path: str | Path) -> None:
                 connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
         except sqlite3.OperationalError:
             pass  # in use by another program, which will empty it
+        while len(_held) >= MAX_HELD:
+            _held.pop(next(iter(_held)))[1].close()
         _held[key] = (identity, connection)
 
 
@@ -304,7 +325,8 @@ def _reset_after_fork() -> None:
 
 
 # SQLite connections must not be carried into a forked process.
-os.register_at_fork(before=_let_go, after_in_child=_reset_after_fork)
+if hasattr(os, "register_at_fork"):  # not on systems that cannot fork
+    os.register_at_fork(before=_let_go, after_in_child=_reset_after_fork)
 atexit.register(_let_go_at_exit)
 
 
