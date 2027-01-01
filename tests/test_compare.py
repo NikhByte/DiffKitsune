@@ -129,3 +129,34 @@ def test_mcp_compare_respects_the_byte_cap(db: Path, monkeypatch) -> None:
 
     assert mcp_server._size(result) <= 900
     assert result["truncated"] is True and result["first_divergence"]["path"] == "/paid"
+
+
+def test_mcp_compare_omits_an_oversized_first_divergence(db: Path) -> None:
+    for session_id, mark in (("huge_a", "a"), ("huge_b", "b")):
+        storage.insert_events(db, [
+            {**ev(0, "load", {"blob": mark * 200_000}), "session_id": session_id},
+            {**ev(1, "save", {"n": mark}), "session_id": session_id},
+        ])
+
+    result = mcp_server.compare_sessions_tool(db, "huge_a", "huge_b")
+
+    assert mcp_server._size(result) <= mcp_server.MAX_RESPONSE_BYTES
+    first = result["first_divergence"]
+    assert (first["step"], first["path"], first["kind"]) == ("load", "/blob", "changed")
+    assert first["a_value"] is None and first["b_value"] is None and first["values_omitted"] is True
+    assert first["a_present"] is True and first["b_present"] is True
+    assert result["truncated"] is True and result["omitted"] == 2
+    assert [pair["step"] for pair in result["pairs"]] == ["load", "save"]
+
+
+def test_mcp_compare_keeps_the_cap_when_only_the_step_lists_are_large(db: Path) -> None:
+    for session_id, prefix in (("long_a", "a"), ("long_b", "b")):
+        storage.insert_events(db, [
+            {**ev(seq, f"{prefix}{seq:099d}", {}), "session_id": session_id} for seq in range(2_000)
+        ])
+
+    result = mcp_server.compare_sessions_tool(db, "long_a", "long_b")
+
+    assert mcp_server._size(result) <= mcp_server.MAX_RESPONSE_BYTES
+    assert result["status"] == "same" and result["truncated"] is True
+    assert len(result["only_in_a"]) > 1_000

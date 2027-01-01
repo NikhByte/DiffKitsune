@@ -8,6 +8,7 @@ stdout except the MCP protocol itself.
 
 import json
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -81,6 +82,18 @@ def list_sessions_tool(
     return response
 
 
+def _longest_fit(count: int, cut: Callable[[int], dict[str, Any]]) -> dict[str, Any]:
+    """cut(n) for the largest n up to count that fits in 256 KiB, or cut(0) when none does."""
+    low, high = 0, count
+    while low < high:
+        middle = (low + high + 1) // 2
+        if _size(cut(middle)) <= MAX_RESPONSE_BYTES:
+            low = middle
+        else:
+            high = middle - 1
+    return cut(low)
+
+
 def _fit(result: dict[str, Any]) -> dict[str, Any]:
     """Drop differences from the end until the response fits in 256 KiB."""
     if _size(result) <= MAX_RESPONSE_BYTES:
@@ -91,19 +104,41 @@ def _fit(result: dict[str, Any]) -> dict[str, Any]:
         return {**result, "differences": differences[:keep], "truncated": True,
                 "omitted": result["omitted"] + len(differences) - keep}
 
-    # Largest prefix of differences that still fits, measured with the
-    # truncation fields it will carry.
-    low, high = 0, len(differences)
-    while low < high:
-        middle = (low + high + 1) // 2
-        if _size(cut(middle)) <= MAX_RESPONSE_BYTES:
-            low = middle
-        else:
-            high = middle - 1
-    result = cut(low)
+    # Measured with the truncation fields it will carry.
+    result = _longest_fit(len(differences), cut)
     if _size(result) > MAX_RESPONSE_BYTES:
         # Even the first mutation's own values are too large to return.
         result = {**result, "before": None, "after": None, "values_omitted": True}
+    return result
+
+
+def _fit_compare(result: dict[str, Any]) -> dict[str, Any]:
+    """_fit for a compare result: drop what matters least until it fits in 256 KiB.
+
+    Differences go first, from the last pairs, and are counted as omitted. Then
+    the first divergence loses its values but still names the step and path.
+    Only then are entries of the pair and unpaired-step lists dropped.
+    """
+    if _size(result) <= MAX_RESPONSE_BYTES:
+        return result
+    pairs, omitted = result["pairs"], result["omitted"]
+    total = sum(len(pair["differences"]) for pair in pairs)
+
+    def cut(keep: int) -> dict[str, Any]:
+        left, kept = keep, []
+        for pair in pairs:
+            kept.append({**pair, "differences": pair["differences"][:left]})
+            left -= len(kept[-1]["differences"])
+        return {**result, "pairs": kept, "truncated": True, "omitted": omitted + total - keep}
+
+    result = _longest_fit(total, cut)
+    first = result.get("first_divergence")
+    if _size(result) > MAX_RESPONSE_BYTES and first is not None:
+        result["first_divergence"] = {**first, "a_value": None, "b_value": None, "values_omitted": True}
+    for key in ("pairs", "only_in_b", "only_in_a"):
+        if _size(result) > MAX_RESPONSE_BYTES:
+            full = result
+            result = _longest_fit(len(full[key]), lambda keep, full=full, key=key: {**full, key: full[key][:keep]})
     return result
 
 
@@ -177,17 +212,7 @@ def compare_sessions_tool(
     except sqlite3.Error:
         return _unavailable()
     result = compare_sessions(session_a, a_events, session_b, b_events, path, max_differences, ignore)
-    # Drop differences from the last pairs until the response fits, counting them as omitted.
-    while _size(result) > MAX_RESPONSE_BYTES:
-        pair = next((p for p in reversed(result["pairs"]) if p["differences"]), None)
-        if pair is None:
-            result["pairs"].pop()
-        else:
-            pair["differences"].pop()
-        result.update(truncated=True, omitted=result.get("omitted", 0) + (pair is not None))
-        if not result["pairs"]:
-            break
-    return result
+    return _fit_compare(result)
 
 
 def show_session_tool(
